@@ -2,6 +2,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { execute } from '@/lib/db'
+import { search } from '@/lib/firecrawl'
+import { streamChat } from '@/lib/openai'
 
 import { useChats } from './chats'
 import { useSettings } from './settings'
@@ -16,6 +18,9 @@ vi.mock('@/lib/secrets', () => ({
   getSecret: vi.fn(async () => null),
   setSecret: vi.fn(async () => {}),
   deleteSecret: vi.fn(async () => {}),
+}))
+vi.mock('@/lib/firecrawl', () => ({
+  search: vi.fn(async () => []),
 }))
 vi.mock('@/lib/openai', () => ({
   streamChat: vi.fn(
@@ -56,5 +61,48 @@ describe('chats store', () => {
     const sql = vi.mocked(execute).mock.calls.map(([q]) => q)
     expect(sql.some((q) => q.includes('INSERT INTO conversations'))).toBe(true)
     expect(sql.filter((q) => q.includes('INSERT INTO messages')).length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('stops after three search rounds even if the provider keeps requesting tools', async () => {
+    const stream = vi.mocked(streamChat)
+    stream.mockClear()
+    vi.spyOn(useSettings(), 'webSearchConfig').mockResolvedValue({
+      baseUrl: 'http://search',
+      apiKey: 'key',
+    })
+    stream.mockImplementation(async () => {
+      // Fail an extra request immediately so a regression cannot hang the suite.
+      expect(stream.mock.calls.length).toBeLessThanOrEqual(4)
+      return {
+        toolCalls: [
+          {
+            id: 'search',
+            type: 'function',
+            function: { name: 'web_search', arguments: '{"query":"hi"}' },
+          },
+        ],
+        finishReason: 'tool_calls',
+      }
+    })
+
+    try {
+      const chats = useChats()
+      const c = chats.create({ private: true })
+      c.webSearch = true
+      await chats.send(c, 'hi')
+
+      expect(stream).toHaveBeenCalledTimes(4)
+      expect(stream.mock.calls.map(([, body]) => 'tools' in body)).toEqual([
+        true,
+        true,
+        true,
+        false,
+      ])
+      expect(search).toHaveBeenCalledTimes(3)
+      expect(chats.isRunning(c.id)).toBe(false)
+      expect(chats.lastResult?.ok).toBe(true)
+    } finally {
+      stream.mockReset()
+    }
   })
 })

@@ -213,8 +213,9 @@ export const useChats = defineStore('chats', () => {
       const ep = await settings.endpoint(c.providerId)
       const ctx = promptContext(c)
       const search = c.webSearch ? await settings.webSearchConfig() : null
-      for (let round = 0; ; round++) {
-        const tools = search && round < MAX_TOOL_ROUNDS ? { tools: [webSearchTool] } : {}
+      const toolRounds = search ? MAX_TOOL_ROUNDS : 0
+      for (let round = 0; round <= toolRounds; round++) {
+        const tools = round < toolRounds ? { tools: [webSearchTool] } : {}
         const body = {
           model: c.model,
           messages: buildMessages(ctx, history, variant),
@@ -225,7 +226,7 @@ export const useChats = defineStore('chats', () => {
           if (e.type === 'content') variant.content += e.text
           else variant.reasoning = (variant.reasoning ?? '') + e.text
         })
-        if (!toolCalls.length) break
+        if (!toolCalls.length || round === toolRounds) break
         variant.tools ??= []
         for (const call of toolCalls) {
           variant.tools.push({
