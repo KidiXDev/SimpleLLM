@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import {
+  ArchiveRestoreIcon,
   CheckIcon,
+  FileUpIcon,
   GlobeIcon,
+  HardDriveDownloadIcon,
+  MessagesSquareIcon,
   MonitorIcon,
   MoonIcon,
   PaletteIcon,
@@ -17,6 +21,7 @@ import {
 } from '@lucide/vue'
 import { useColorMode } from '@vueuse/core'
 import { ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import ContextActions from '@/components/ContextActions.vue'
@@ -26,8 +31,19 @@ import MochiPet from '@/components/pet/MochiPet.vue'
 import PixelPet from '@/components/pet/PixelPet.vue'
 import Segmented from '@/components/Segmented.vue'
 import ProviderDialog from '@/components/settings/ProviderDialog.vue'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import {
   Select,
   SelectContent,
@@ -37,11 +53,15 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import type { Action } from '@/lib/actions'
+import { createBackup, restoreBackup } from '@/lib/backup'
+import { importChats } from '@/lib/exports'
+import { pickFiles, saveFile } from '@/lib/files'
 import { reportError } from '@/lib/notify'
 import { newId, providerModelIds, type Persona, type Provider } from '@/lib/types'
 import { CHAT_WIDTHS, useSettings, type Mascot } from '@/stores/settings'
 
 const settings = useSettings()
+const router = useRouter()
 const { store: theme } = useColorMode()
 
 const SECTIONS = [
@@ -49,6 +69,7 @@ const SECTIONS = [
   { id: 'search', label: 'Web search', icon: GlobeIcon },
   { id: 'personas', label: 'Personas', icon: UserRoundIcon },
   { id: 'presets', label: 'Presets', icon: SlidersHorizontalIcon },
+  { id: 'chats', label: 'Chats', icon: MessagesSquareIcon },
   { id: 'appearance', label: 'Appearance', icon: PaletteIcon },
 ] as const
 
@@ -113,6 +134,37 @@ async function saveFirecrawl() {
 }
 
 const savePersona = (p: Persona) => settings.savePersona(p).catch(reportError)
+
+const restoreOpen = ref(false)
+
+function saveContextTokens(raw: string) {
+  const value = Math.round(Number(raw))
+  if (value >= 1024) settings.savePrefs({ contextTokens: value }).catch(reportError)
+}
+
+function importChat() {
+  importChats()
+    .then((c) => c && router.push(`/c/${c.id}`))
+    .catch(reportError)
+}
+
+async function runBackUp() {
+  const date = new Date().toISOString().slice(0, 10)
+  if (await saveFile(`simplellm-backup-${date}.zip`, await createBackup(), 'zip')) {
+    toast.success('Backup saved')
+  }
+}
+
+const backUp = () => runBackUp().catch(reportError)
+
+async function runRestore() {
+  const [file] = await pickFiles('.zip')
+  if (!file) return
+  await restoreBackup(new Uint8Array(await file.arrayBuffer()))
+  window.location.reload()
+}
+
+const restore = () => runRestore().catch(reportError)
 </script>
 
 <template>
@@ -370,6 +422,54 @@ const savePersona = (p: Persona) => settings.savePersona(p).catch(reportError)
               </p>
             </template>
 
+            <template v-else-if="section === 'chats'">
+              <header class="flex min-h-9 items-center">
+                <h2 class="text-xl font-semibold tracking-tight">Chats</h2>
+              </header>
+              <div class="divide-y rounded-2xl border bg-card">
+                <label class="flex items-center justify-between gap-4 px-4 py-3.5">
+                  <span class="text-sm font-medium">Context limit</span>
+                  <InputGroup class="w-44">
+                    <InputGroupInput
+                      type="number"
+                      :min="1024"
+                      :step="1024"
+                      :model-value="settings.prefs.contextTokens"
+                      @change="saveContextTokens(($event.target as HTMLInputElement).value)"
+                    />
+                    <InputGroupAddon align="inline-end">tokens</InputGroupAddon>
+                  </InputGroup>
+                </label>
+                <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+                  <span class="text-sm font-medium">Import chat</span>
+                  <Button size="sm" variant="outline" class="rounded-lg" @click="importChat">
+                    <FileUpIcon /> Import
+                  </Button>
+                </div>
+              </div>
+              <div class="flex flex-col gap-2">
+                <div class="divide-y rounded-2xl border bg-card">
+                  <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+                    <span class="text-sm font-medium">Backup</span>
+                    <div class="flex gap-2">
+                      <Button size="sm" variant="outline" class="rounded-lg" @click="backUp">
+                        <HardDriveDownloadIcon /> Back up
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        class="rounded-lg"
+                        @click="restoreOpen = true"
+                      >
+                        <ArchiveRestoreIcon /> Restore
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+                <p class="px-1 text-xs text-muted-foreground">API keys are not included.</p>
+              </div>
+            </template>
+
             <template v-else>
               <header class="flex min-h-9 items-center">
                 <h2 class="text-xl font-semibold tracking-tight">Appearance</h2>
@@ -427,5 +527,19 @@ const savePersona = (p: Persona) => settings.savePersona(p).catch(reportError)
       </div>
     </div>
     <ProviderDialog v-model:open="dialogOpen" :provider="editing" />
+    <AlertDialog v-model:open="restoreOpen">
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Restore a backup?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Items that also exist here are replaced by the backup's version.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction @click="restore">Choose backup</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   </div>
 </template>

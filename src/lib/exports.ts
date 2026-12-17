@@ -2,7 +2,9 @@ import { toast } from 'vue-sonner'
 
 import type { CardV3 } from '@/lib/cards/card'
 import { cardToPng } from '@/lib/cards/io'
-import { avatarPng, safeFileName, saveFile } from '@/lib/files'
+import { parseChatFile } from '@/lib/chatImport'
+import { avatarPng, pickFiles, safeFileName, saveFile } from '@/lib/files'
+import { errorText } from '@/lib/notify'
 import type { Conversation } from '@/lib/types'
 import { useChats } from '@/stores/chats'
 
@@ -11,6 +13,21 @@ export async function exportConversation(c: Conversation) {
   if (await saveFile(`${safeFileName(c.title)}.json`, JSON.stringify(data, null, 2), 'json')) {
     toast.success('Chat exported')
   }
+}
+
+/** Returns the last imported chat, if any. */
+export async function importChats(): Promise<Conversation | undefined> {
+  const chats = useChats()
+  let last: Conversation | undefined
+  for (const file of await pickFiles('.json,.jsonl', true)) {
+    try {
+      last = await chats.importChat(parseChatFile(file.name, await file.text()))
+    } catch (e) {
+      toast.error(`${file.name}: ${errorText(e)}`)
+    }
+  }
+  if (last) toast.success('Chat imported')
+  return last
 }
 
 export async function exportCard(card: CardV3, avatar: string | null, format: 'png' | 'json') {

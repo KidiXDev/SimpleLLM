@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, markRaw, ref } from 'vue'
 
+import type { ImportedChat } from '@/lib/chatImport'
 import { execute, select } from '@/lib/db'
 import { errorText } from '@/lib/notify'
 import { completeChat, streamChat } from '@/lib/openai'
@@ -370,6 +371,20 @@ export const useChats = defineStore('chats', () => {
     return { version: 1, conversation: { ...c }, messages: await loadMessages(c.id) }
   }
 
+  async function importChat(chat: ImportedChat): Promise<Conversation> {
+    const character =
+      characters.byId(chat.characterId) ??
+      characters.characters.find((x) => x.card.data.name === chat.characterName)
+    const c = create(character ? { characterId: character.id } : {})
+    c.title = chat.title || c.title
+    c.systemPrompt = chat.systemPrompt
+    c.params = chat.params
+    c.createdAt = chat.createdAt ?? c.createdAt
+    messages.value[c.id] = chat.messages
+    await ensurePersisted(c)
+    return c
+  }
+
   async function setPinned(c: Conversation, pinned: boolean) {
     c.pinned = pinned
     if (persisted.has(c.id)) await saveConversation(c)
@@ -398,6 +413,7 @@ export const useChats = defineStore('chats', () => {
     stop,
     exportChat,
     searchMessages,
+    importChat,
     setPinned,
   }
 })

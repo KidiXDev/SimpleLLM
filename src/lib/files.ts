@@ -17,6 +17,17 @@ export async function saveFile(
   return true
 }
 
+export const pickFiles = (accept: string, multiple = false) =>
+  new Promise<File[]>((resolve) => {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.accept = accept
+    input.multiple = multiple
+    input.addEventListener('change', () => resolve([...(input.files ?? [])]))
+    input.addEventListener('cancel', () => resolve([]))
+    input.click()
+  })
+
 export const safeFileName = (name: string) =>
   name.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'untitled'
 
