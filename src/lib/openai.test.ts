@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { fetch } from '@tauri-apps/plugin-http'
+import { describe, expect, it, vi } from 'vite-plus/test'
 
-import { readStream, sseData, type StreamEvent } from './openai'
+import { listModels, readStream, sseData, streamChat, type StreamEvent } from './openai'
+
+vi.mock('@tauri-apps/plugin-http', () => ({ fetch: vi.fn() }))
 
 function stream(...chunks: string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder()
@@ -14,6 +17,50 @@ function stream(...chunks: string[]): ReadableStream<Uint8Array> {
 
 const event = (delta: object, finish: string | null = null) =>
   `data: ${JSON.stringify({ choices: [{ delta, finish_reason: finish }] })}\n\n`
+
+describe('provider requests', () => {
+  it('omits the desktop origin for TokenRouter discovery and chat', async () => {
+    const request = vi.mocked(fetch)
+    request.mockClear()
+    request.mockResolvedValueOnce(Response.json({ data: [{ id: 'vendor/model' }] }))
+    request.mockResolvedValueOnce(new Response(event({ content: 'Hello' }, 'stop')))
+    const ep = {
+      baseUrl: 'https://api.tokenrouter.com/v1',
+      apiKey: 'provider-key',
+      headers: { authorization: 'Bearer old-key' },
+    }
+    expect(await listModels(ep)).toEqual(['vendor/model'])
+    await streamChat(
+      ep,
+      { model: 'vendor/model', messages: [] },
+      new AbortController().signal,
+      () => {},
+    )
+    expect(request.mock.calls.map(([url]) => url)).toEqual([
+      'https://api.tokenrouter.com/v1/models',
+      'https://api.tokenrouter.com/v1/chat/completions',
+    ])
+    for (const [, init] of request.mock.calls) {
+      const headers = new Headers(init?.headers)
+      expect(headers.get('Origin')).toBe('')
+      expect(headers.get('Authorization')).toBe('Bearer provider-key')
+    }
+    expect(request.mock.calls[1]?.[1]?.body).toBe(
+      JSON.stringify({ model: 'vendor/model', messages: [], stream: true }),
+    )
+  })
+
+  it('reports a forbidden model list with the endpoint and provider detail', async () => {
+    const request = vi.mocked(fetch)
+    request.mockResolvedValueOnce(
+      Response.json({ error: { message: 'Key lacks model access' } }, { status: 403 }),
+    )
+    await expect(
+      listModels({ baseUrl: 'https://example.com/v1', apiKey: 'key', headers: {} }),
+    ).rejects.toThrow('GET /models returned HTTP 403: Key lacks model access')
+    expect(new Headers(request.mock.lastCall?.[1]?.headers).has('Origin')).toBe(false)
+  })
+})
 
 describe('sseData', () => {
   it('joins lines split across chunks and stops at [DONE]', async () => {

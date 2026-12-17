@@ -112,12 +112,16 @@ export async function readStream(
 const join = (base: string, path: string) => base.replace(/\/+$/, '') + path
 
 async function request(ep: Endpoint, path: string, init: RequestInit): Promise<Response> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json', ...ep.headers }
-  if (ep.apiKey) headers['Authorization'] = `Bearer ${ep.apiKey}`
-  const res = await fetch(join(ep.baseUrl, path), { ...init, headers })
+  const url = join(ep.baseUrl, path)
+  const headers = new Headers({ 'Content-Type': 'application/json' })
+  for (const [name, value] of Object.entries(ep.headers)) headers.set(name, value)
+  if (ep.apiKey) headers.set('Authorization', `Bearer ${ep.apiKey}`)
+  // Tauri omits an explicitly empty Origin. TokenRouter rejects the webview origin.
+  if (new URL(url).origin === 'https://api.tokenrouter.com') headers.set('Origin', '')
+  const res = await fetch(url, { ...init, headers })
   if (res.ok) return res
   const text = await res.text()
-  let message = text
+  let message = res.headers.get('content-type')?.includes('text/html') ? '' : text
   try {
     const json = JSON.parse(text) as { error?: { message?: string } | string; message?: string }
     message =
@@ -125,7 +129,10 @@ async function request(ep: Endpoint, path: string, init: RequestInit): Promise<R
   } catch {
     // not JSON, keep raw text
   }
-  throw new Error(`${res.status}: ${message || res.statusText}`)
+  const detail = message.trim() || res.statusText
+  throw new Error(
+    `${init.method ?? 'GET'} ${path} returned HTTP ${res.status}${detail ? `: ${detail}` : ''}`,
+  )
 }
 
 export async function listModels(ep: Endpoint): Promise<string[]> {
