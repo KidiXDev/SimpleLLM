@@ -1,0 +1,13 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": ["src/main.ts", "src/**/*.test.ts"],
+  "project": ["src/**/*.{ts,vue}"],
+  "ignore": ["src/components/ui/**"],
+  "ignoreDependencies": [
+    "tw-animate-css",
+    "@fontsource-variable/geist",
+    "@fontsource-variable/geist-mono",
+    "tailwindcss",
+    "shadcn-vue"
+  ]
+}

@@ -1,0 +1,23 @@
+<script setup lang="ts">
+import { cn } from 'cn'
+import type { HTMLAttributes } from 'vue'
+
+const props = defineProps<{
+  class?: HTMLAttributes['class']
+}>()
+</script>
+
+<template>
+  <div
+    data-slot="attachment-content"
+    :class="
+      cn(
+        'max-w-full min-w-0 flex-1 leading-tight group-data-[orientation=vertical]/attachment:px-1',
+        props.class,
+      )
+    "
+    v-bind="props"
+  >
+    <slot />
+  </div>
+</template>
