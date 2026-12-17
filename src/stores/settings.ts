@@ -16,6 +16,13 @@ import {
 } from '@/lib/types'
 
 export type Mascot = 'pixel' | 'mochi'
+export type ChatWidth = 'narrow' | 'medium' | 'wide'
+
+export const CHAT_WIDTHS = [
+  { value: 'narrow', label: 'Narrow', className: 'max-w-2xl' },
+  { value: 'medium', label: 'Medium', className: 'max-w-3xl' },
+  { value: 'wide', label: 'Wide', className: 'max-w-5xl' },
+] as const satisfies readonly { value: ChatWidth; label: string; className: string }[]
 
 export interface Prefs {
   defaultProviderId: string | null
@@ -23,6 +30,7 @@ export interface Prefs {
   defaultPersonaId: string | null
   firecrawlUrl: string
   mascot: Mascot
+  chatWidth: ChatWidth
 }
 
 const DEFAULT_PREFS: Prefs = {
@@ -31,6 +39,7 @@ const DEFAULT_PREFS: Prefs = {
   defaultPersonaId: null,
   firecrawlUrl: 'https://api.firecrawl.dev',
   mascot: 'mochi',
+  chatWidth: 'medium',
 }
 
 const FIRECRAWL_KEY = 'firecrawl'

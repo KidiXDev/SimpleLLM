@@ -136,44 +136,45 @@ async function startChat(characterId: string) {
       </div>
     </div>
 
-    <div
-      v-else
-      class="grid flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-5 gap-y-7 overflow-y-auto px-6 pt-2 pb-8"
-    >
-      <ContextActions v-for="(c, i) in visible" :key="c.id" :actions="cardActions(c)">
-        <article
-          class="group relative flex animate-rise flex-col gap-3"
-          :style="{ animationDelay: `${Math.min(i, 12) * 30}ms` }"
-        >
-          <RouterLink
-            :to="`/characters/${c.id}`"
-            class="relative block aspect-2/3 overflow-hidden rounded-2xl bg-muted shadow-(--lift) transition-transform duration-300 ease-out-expo group-hover:-translate-y-1"
+    <div v-else class="min-h-0 flex-1 overflow-y-auto">
+      <div
+        class="container mx-auto grid auto-rows-min grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-5 gap-y-7 px-6 pt-2 pb-8"
+      >
+        <ContextActions v-for="(c, i) in visible" :key="c.id" :actions="cardActions(c)">
+          <article
+            class="group relative flex animate-rise flex-col gap-3"
+            :style="{ animationDelay: `${Math.min(i, 12) * 30}ms` }"
           >
-            <CharacterPortrait :id="c.id" :name="c.card.data.name" />
-            <span
-              class="pixel-text absolute top-2 left-2 rounded-md bg-lcd-ink px-1.5 py-1 text-lcd shadow-sm"
+            <RouterLink
+              :to="`/characters/${c.id}`"
+              class="relative block aspect-2/3 overflow-hidden rounded-2xl bg-muted shadow-(--lift) transition-transform duration-300 ease-out-expo group-hover:-translate-y-1"
             >
-              No.{{ rosterNo(c.id) }}
-            </span>
-          </RouterLink>
-          <div class="flex items-start justify-between gap-2 px-0.5">
-            <RouterLink :to="`/characters/${c.id}`" class="flex min-w-0 flex-col gap-0.5">
-              <span class="truncate text-sm font-semibold">{{ c.card.data.name }}</span>
-              <span class="truncate text-xs text-muted-foreground">
-                {{ c.card.data.creator || c.card.data.tags.slice(0, 3).join(', ') || 'No tags' }}
+              <CharacterPortrait :id="c.id" :name="c.card.data.name" />
+              <span
+                class="pixel-text absolute top-2 left-2 rounded-md bg-lcd-ink px-1.5 py-1 text-lcd shadow-sm"
+              >
+                No.{{ rosterNo(c.id) }}
               </span>
             </RouterLink>
-            <Button
-              size="icon-sm"
-              class="press shrink-0 rounded-full opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-              aria-label="Start chat"
-              @click="startChat(c.id).catch(reportError)"
-            >
-              <MessageSquarePlusIcon />
-            </Button>
-          </div>
-        </article>
-      </ContextActions>
+            <div class="flex items-start justify-between gap-2 px-0.5">
+              <RouterLink :to="`/characters/${c.id}`" class="flex min-w-0 flex-col gap-0.5">
+                <span class="truncate text-sm font-semibold">{{ c.card.data.name }}</span>
+                <span class="truncate text-xs text-muted-foreground">
+                  {{ c.card.data.creator || c.card.data.tags.slice(0, 3).join(', ') || 'No tags' }}
+                </span>
+              </RouterLink>
+              <Button
+                size="icon-sm"
+                class="press shrink-0 rounded-full opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                aria-label="Start chat"
+                @click="startChat(c.id).catch(reportError)"
+              >
+                <MessageSquarePlusIcon />
+              </Button>
+            </div>
+          </article>
+        </ContextActions>
+      </div>
     </div>
 
     <AlertDialog v-model:open="deleteOpen">

@@ -31,13 +31,16 @@ import { reportError } from '@/lib/notify'
 import type { Attachment, Conversation, Message } from '@/lib/types'
 import { useCharacters } from '@/stores/characters'
 import { useChats } from '@/stores/chats'
-import { useSettings } from '@/stores/settings'
+import { CHAT_WIDTHS, useSettings } from '@/stores/settings'
 
 const props = defineProps<{ id?: string }>()
 
 const router = useRouter()
 const chats = useChats()
 const settings = useSettings()
+const chatWidth = computed(
+  () => CHAT_WIDTHS.find((w) => w.value === settings.prefs.chatWidth)?.className ?? 'max-w-3xl',
+)
 const characters = useCharacters()
 
 const conversation = computed(() => (props.id ? chats.byId(props.id) : undefined))
@@ -138,7 +141,8 @@ const pickerModel = computed(() => {
       <MessageScroller class="min-h-0 flex-1">
         <MessageScrollerViewport>
           <MessageScrollerContent
-            class="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 pt-4 pb-8"
+            :class="chatWidth"
+            class="mx-auto flex w-full flex-col gap-6 px-6 pt-4 pb-8"
           >
             <TransitionGroup name="msg">
               <MessageScrollerItem
@@ -168,7 +172,7 @@ const pickerModel = computed(() => {
       class="flex min-h-0 flex-1 flex-col items-center justify-center gap-6 overflow-y-auto px-6 pb-6 text-center"
     >
       <Mascot place="stage" class="animate-pop" />
-      <div class="flex animate-rise flex-col items-center gap-2 [animation-delay:80ms]">
+      <div class="flex animate-rise flex-col items-center gap-2 animation-delay-80">
         <h1 v-if="greeting" class="text-2xl font-semibold tracking-tight text-balance">
           {{ greeting }}
         </h1>
@@ -179,7 +183,7 @@ const pickerModel = computed(() => {
       </div>
     </div>
 
-    <div class="relative mx-auto w-full max-w-3xl shrink-0 px-6 pb-5">
+    <div class="relative mx-auto w-full shrink-0 px-6 pb-5" :class="chatWidth">
       <Transition name="perch">
         <div
           v-if="conversation && messages.length"

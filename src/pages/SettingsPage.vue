@@ -24,6 +24,7 @@ import DropdownActions from '@/components/DropdownActions.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import MochiPet from '@/components/pet/MochiPet.vue'
 import PixelPet from '@/components/pet/PixelPet.vue'
+import Segmented from '@/components/Segmented.vue'
 import ProviderDialog from '@/components/settings/ProviderDialog.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -38,7 +39,7 @@ import { Textarea } from '@/components/ui/textarea'
 import type { Action } from '@/lib/actions'
 import { reportError } from '@/lib/notify'
 import { newId, providerModelIds, type Persona, type Provider } from '@/lib/types'
-import { useSettings, type Mascot } from '@/stores/settings'
+import { CHAT_WIDTHS, useSettings, type Mascot } from '@/stores/settings'
 
 const settings = useSettings()
 const { store: theme } = useColorMode()
@@ -118,35 +119,32 @@ const savePersona = (p: Persona) => settings.savePersona(p).catch(reportError)
   <div class="flex h-full min-w-0 flex-col">
     <PageHeader><h1 class="font-semibold">Settings</h1></PageHeader>
 
-    <div class="flex min-h-0 flex-1 flex-col lg:flex-row">
-      <nav
-        aria-label="Settings"
-        class="flex shrink-0 gap-1 overflow-x-auto px-3 pb-3 lg:w-56 lg:flex-col lg:overflow-visible lg:pt-2 lg:pb-0"
-      >
-        <button
-          v-for="s in SECTIONS"
-          :key="s.id"
-          type="button"
-          :aria-current="section === s.id ? 'page' : undefined"
-          class="flex h-9 shrink-0 items-center gap-2.5 rounded-lg px-3 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-[current=page]:bg-accent aria-[current=page]:font-medium aria-[current=page]:text-foreground [&_svg]:size-4"
-          @click="section = s.id"
+    <div class="min-h-0 flex-1 overflow-y-auto">
+      <div class="container mx-auto flex flex-col gap-4 px-6 pb-12 lg:flex-row lg:gap-10">
+        <nav
+          aria-label="Settings"
+          class="-mx-3 flex shrink-0 gap-1 overflow-x-auto px-3 lg:sticky lg:top-2 lg:mx-0 lg:w-52 lg:flex-col lg:self-start lg:overflow-visible lg:px-0 lg:pt-2"
         >
-          <component :is="s.icon" />
-          <span class="flex-1 text-left">{{ s.label }}</span>
-          <span
-            v-if="s.id === 'providers' && settings.providers.length"
-            class="text-xs text-muted-foreground tabular-nums"
-            >{{ settings.providers.length }}</span
+          <button
+            v-for="s in SECTIONS"
+            :key="s.id"
+            type="button"
+            :aria-current="section === s.id ? 'page' : undefined"
+            class="flex h-9 shrink-0 items-center gap-2.5 rounded-lg px-3 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-[current=page]:bg-accent aria-[current=page]:font-medium aria-[current=page]:text-foreground [&_svg]:size-4"
+            @click="section = s.id"
           >
-        </button>
-      </nav>
+            <component :is="s.icon" />
+            <span class="flex-1 text-left">{{ s.label }}</span>
+            <span
+              v-if="s.id === 'providers' && settings.providers.length"
+              class="text-xs text-muted-foreground tabular-nums"
+              >{{ settings.providers.length }}</span
+            >
+          </button>
+        </nav>
 
-      <div class="min-h-0 flex-1 overflow-y-auto">
         <Transition name="section" mode="out-in">
-          <section
-            :key="section"
-            class="mx-auto flex w-full max-w-2xl flex-col gap-5 px-6 pt-2 pb-12"
-          >
+          <section :key="section" class="flex min-w-0 flex-1 flex-col gap-5 pt-2">
             <template v-if="section === 'providers'">
               <header class="flex min-h-9 items-center justify-between gap-4">
                 <h2 class="text-xl font-semibold tracking-tight">Providers</h2>
@@ -410,23 +408,18 @@ const savePersona = (p: Persona) => settings.savePersona(p).catch(reportError)
                 class="flex items-center justify-between gap-4 rounded-2xl border bg-card px-4 py-3.5"
               >
                 <span class="text-sm font-medium">Theme</span>
-                <div
-                  class="flex gap-0.5 rounded-lg bg-muted p-0.5"
-                  role="radiogroup"
-                  aria-label="Theme"
-                >
-                  <button
-                    v-for="t in THEMES"
-                    :key="t.value"
-                    type="button"
-                    role="radio"
-                    :aria-checked="theme === t.value"
-                    class="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs text-muted-foreground transition-colors hover:text-foreground aria-checked:bg-card aria-checked:text-foreground aria-checked:shadow-sm [&_svg]:size-3.5"
-                    @click="theme = t.value"
-                  >
-                    <component :is="t.icon" /> {{ t.label }}
-                  </button>
-                </div>
+                <Segmented v-model="theme" :options="THEMES" label="Theme" />
+              </div>
+              <div
+                class="flex items-center justify-between gap-4 rounded-2xl border bg-card px-4 py-3.5"
+              >
+                <span class="text-sm font-medium">Chat width</span>
+                <Segmented
+                  :model-value="settings.prefs.chatWidth"
+                  :options="CHAT_WIDTHS"
+                  label="Chat width"
+                  @update:model-value="settings.savePrefs({ chatWidth: $event }).catch(reportError)"
+                />
               </div>
             </template>
           </section>
