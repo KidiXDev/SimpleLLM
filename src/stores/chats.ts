@@ -37,7 +37,7 @@ interface ConversationRow {
   updated_at: number
 }
 
-export interface ExportedChat {
+interface ExportedChat {
   version: 1
   conversation: Conversation
   messages: Message[]
@@ -345,21 +345,6 @@ export const useChats = defineStore('chats', () => {
     return { version: 1, conversation: { ...c }, messages: await loadMessages(c.id) }
   }
 
-  async function importChat(data: ExportedChat) {
-    if (data.version !== 1 || !Array.isArray(data.messages))
-      throw new Error('Unsupported chat file')
-    const c: Conversation = {
-      ...data.conversation,
-      id: newId(),
-      private: false,
-      updatedAt: Date.now(),
-    }
-    conversations.value.push(c)
-    messages.value[c.id] = data.messages.map((m) => ({ ...m, id: newId() }))
-    await ensurePersisted(c)
-    return c
-  }
-
   return {
     conversations,
     sorted,
@@ -381,6 +366,5 @@ export const useChats = defineStore('chats', () => {
     removeMessage,
     stop,
     exportChat,
-    importChat,
   }
 })
