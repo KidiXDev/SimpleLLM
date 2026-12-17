@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 
 import AppSidebar from '@/components/AppSidebar.vue'
+import TitleBar from '@/components/TitleBar.vue'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -45,9 +46,16 @@ function suppressNativeMenu(event: MouseEvent) {
 
 <template>
   <TooltipProvider :delay-duration="400">
-    <SidebarProvider @click.capture="interceptLinks" @contextmenu="suppressNativeMenu">
+    <TitleBar />
+    <SidebarProvider
+      class="h-svh min-h-0 pt-(--titlebar-height)"
+      @click.capture="interceptLinks"
+      @contextmenu="suppressNativeMenu"
+    >
       <AppSidebar />
-      <SidebarInset class="h-svh min-w-0 overflow-hidden md:h-[calc(100svh-1rem)]">
+      <SidebarInset
+        class="h-[calc(100svh-var(--titlebar-height))] min-w-0 overflow-hidden md:h-[calc(100svh-var(--titlebar-height)-1rem)]"
+      >
         <RouterView v-if="ready" />
       </SidebarInset>
     </SidebarProvider>

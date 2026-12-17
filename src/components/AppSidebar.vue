@@ -129,7 +129,7 @@ const THEMES = [
 </script>
 
 <template>
-  <Sidebar variant="inset">
+  <Sidebar variant="inset" class="top-(--titlebar-height) h-[calc(100svh-var(--titlebar-height))]">
     <SidebarHeader class="gap-3 px-3 pt-3">
       <div class="flex h-8 items-center justify-between pl-1">
         <span class="text-[0.9375rem] font-bold tracking-tight">SimpleLLM</span>
