@@ -1,0 +1,159 @@
+import { fetch } from '@tauri-apps/plugin-http'
+
+export interface Endpoint {
+  baseUrl: string
+  apiKey: string | null
+  headers: Record<string, string>
+}
+
+export type ContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } }
+
+interface ApiToolCall {
+  id: string
+  type: 'function'
+  function: { name: string; arguments: string }
+}
+
+export type ApiMessage =
+  | { role: 'system'; content: string }
+  | { role: 'user'; content: string | ContentPart[] }
+  | { role: 'assistant'; content: string | null; tool_calls?: ApiToolCall[] }
+  | { role: 'tool'; tool_call_id: string; content: string }
+
+export interface ToolDef {
+  type: 'function'
+  function: { name: string; description: string; parameters: Record<string, unknown> }
+}
+
+export interface ChatBody {
+  model: string
+  messages: ApiMessage[]
+  tools?: ToolDef[]
+  [param: string]: unknown
+}
+
+export type StreamEvent = { type: 'content' | 'reasoning'; text: string }
+
+export interface StreamResult {
+  toolCalls: ApiToolCall[]
+  finishReason: string | null
+}
+
+interface ChunkToolCall {
+  index: number
+  id?: string
+  function?: { name?: string; arguments?: string }
+}
+
+interface Chunk {
+  choices?: {
+    delta?: {
+      content?: string | null
+      reasoning_content?: string | null
+      reasoning?: string | null
+      tool_calls?: ChunkToolCall[]
+    }
+    finish_reason?: string | null
+  }[]
+  error?: { message?: string }
+}
+
+export async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    buffer += done ? `${decoder.decode()}\n` : decoder.decode(value, { stream: true })
+    const lines = buffer.split(/\r?\n/)
+    buffer = lines.pop() ?? ''
+    for (const line of lines) {
+      if (!line.startsWith('data:')) continue
+      const data = line.slice(5).trim()
+      if (data === '[DONE]') return
+      if (data) yield data
+    }
+    if (done) return
+  }
+}
+
+export async function readStream(
+  body: ReadableStream<Uint8Array>,
+  onEvent: (event: StreamEvent) => void,
+): Promise<StreamResult> {
+  const calls: ApiToolCall[] = []
+  let finishReason: string | null = null
+  for await (const data of sseData(body)) {
+    const chunk = JSON.parse(data) as Chunk
+    if (chunk.error) throw new Error(chunk.error.message ?? 'Stream error')
+    const choice = chunk.choices?.[0]
+    if (!choice) continue
+    const delta = choice.delta
+    const reasoning = delta?.reasoning_content ?? delta?.reasoning
+    if (reasoning) onEvent({ type: 'reasoning', text: reasoning })
+    if (delta?.content) onEvent({ type: 'content', text: delta.content })
+    for (const part of delta?.tool_calls ?? []) {
+      const call = (calls[part.index] ??= {
+        id: '',
+        type: 'function',
+        function: { name: '', arguments: '' },
+      })
+      if (part.id) call.id = part.id
+      call.function.name += part.function?.name ?? ''
+      call.function.arguments += part.function?.arguments ?? ''
+    }
+    finishReason = choice.finish_reason ?? finishReason
+  }
+  return { toolCalls: calls.filter(Boolean), finishReason }
+}
+
+const join = (base: string, path: string) => base.replace(/\/+$/, '') + path
+
+async function request(ep: Endpoint, path: string, init: RequestInit): Promise<Response> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', ...ep.headers }
+  if (ep.apiKey) headers['Authorization'] = `Bearer ${ep.apiKey}`
+  const res = await fetch(join(ep.baseUrl, path), { ...init, headers })
+  if (res.ok) return res
+  const text = await res.text()
+  let message = text
+  try {
+    const json = JSON.parse(text) as { error?: { message?: string } | string; message?: string }
+    message =
+      (typeof json.error === 'string' ? json.error : json.error?.message) ?? json.message ?? text
+  } catch {
+    // not JSON, keep raw text
+  }
+  throw new Error(`${res.status}: ${message || res.statusText}`)
+}
+
+export async function listModels(ep: Endpoint): Promise<string[]> {
+  const res = await request(ep, '/models', { method: 'GET' })
+  const json = (await res.json()) as { data?: { id: string }[] }
+  return (json.data ?? []).map((m) => m.id).toSorted()
+}
+
+export async function streamChat(
+  ep: Endpoint,
+  body: ChatBody,
+  signal: AbortSignal,
+  onEvent: (event: StreamEvent) => void,
+): Promise<StreamResult> {
+  const res = await request(ep, '/chat/completions', {
+    method: 'POST',
+    body: JSON.stringify({ ...body, stream: true }),
+    signal,
+  })
+  if (!res.body) throw new Error('Empty response')
+  return readStream(res.body, onEvent)
+}
+
+export async function completeChat(ep: Endpoint, body: ChatBody): Promise<string> {
+  const res = await request(ep, '/chat/completions', {
+    method: 'POST',
+    body: JSON.stringify({ ...body, stream: false }),
+  })
+  const json = (await res.json()) as { choices?: { message?: { content?: string | null } }[] }
+  return json.choices?.[0]?.message?.content ?? ''
+}

@@ -1,0 +1,190 @@
+import { defineStore } from 'pinia'
+import { computed, ref } from 'vue'
+
+import { execute, getSetting, select, setSetting } from '@/lib/db'
+import { listModels, type Endpoint } from '@/lib/openai'
+import { deleteSecret, getSecret, setSecret } from '@/lib/secrets'
+import type { WebSearchConfig } from '@/lib/tools'
+import { newId, upsert, type Params, type Persona, type Preset, type Provider } from '@/lib/types'
+
+export interface Prefs {
+  defaultProviderId: string | null
+  defaultModel: string | null
+  defaultPersonaId: string | null
+  firecrawlUrl: string
+}
+
+const DEFAULT_PREFS: Prefs = {
+  defaultProviderId: null,
+  defaultModel: null,
+  defaultPersonaId: null,
+  firecrawlUrl: 'https://api.firecrawl.dev',
+}
+
+const FIRECRAWL_KEY = 'firecrawl'
+const providerKey = (id: string) => `provider:${id}`
+
+interface ProviderRow {
+  id: string
+  name: string
+  base_url: string
+  headers_json: string
+  models_json: string
+}
+
+export const useSettings = defineStore('settings', () => {
+  const providers = ref<Provider[]>([])
+  const personas = ref<Persona[]>([])
+  const presets = ref<Preset[]>([])
+  const prefs = ref<Prefs>({ ...DEFAULT_PREFS })
+  const hasFirecrawlKey = ref(false)
+
+  const providerById = (id: string | null) => providers.value.find((p) => p.id === id)
+  const personaById = (id: string | null) => personas.value.find((p) => p.id === id)
+  const defaultProvider = computed(
+    () => providerById(prefs.value.defaultProviderId) ?? providers.value[0],
+  )
+
+  async function load() {
+    const rows = await select<ProviderRow>('SELECT * FROM providers ORDER BY created_at')
+    providers.value = rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      baseUrl: r.base_url,
+      headers: JSON.parse(r.headers_json) as Record<string, string>,
+      models: JSON.parse(r.models_json) as string[],
+    }))
+    personas.value = await select<Persona>(
+      'SELECT id, name, description FROM personas ORDER BY created_at',
+    )
+    presets.value = (
+      await select<{ id: string; name: string; system_prompt: string; params_json: string }>(
+        'SELECT * FROM presets ORDER BY created_at',
+      )
+    ).map((r) => ({
+      id: r.id,
+      name: r.name,
+      systemPrompt: r.system_prompt,
+      params: JSON.parse(r.params_json) as Params,
+    }))
+    prefs.value = { ...DEFAULT_PREFS, ...(await getSetting<Partial<Prefs>>('prefs', {})) }
+    hasFirecrawlKey.value = Boolean(await getSecret(FIRECRAWL_KEY).catch(() => null))
+  }
+
+  async function savePrefs(patch: Partial<Prefs>) {
+    prefs.value = { ...prefs.value, ...patch }
+    await setSetting('prefs', prefs.value)
+  }
+
+  async function endpoint(providerId: string | null): Promise<Endpoint> {
+    const p = providerById(providerId)
+    if (!p) throw new Error('No provider selected')
+    return { baseUrl: p.baseUrl, headers: p.headers, apiKey: await getSecret(providerKey(p.id)) }
+  }
+
+  /** `apiKey` undefined keeps the stored key, empty string removes it. */
+  async function saveProvider(input: Omit<Provider, 'id'> & { id?: string }, apiKey?: string) {
+    const provider: Provider = { ...input, id: input.id ?? newId() }
+    if (apiKey !== undefined) {
+      if (apiKey) await setSecret(providerKey(provider.id), apiKey)
+      else await deleteSecret(providerKey(provider.id))
+    }
+    await execute(
+      `INSERT INTO providers (id, name, base_url, headers_json, models_json, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT(id) DO UPDATE SET name = excluded.name, base_url = excluded.base_url,
+         headers_json = excluded.headers_json, models_json = excluded.models_json`,
+      [
+        provider.id,
+        provider.name,
+        provider.baseUrl,
+        JSON.stringify(provider.headers),
+        JSON.stringify(provider.models),
+        Date.now(),
+      ],
+    )
+    upsert(providers.value, provider)
+    if (!prefs.value.defaultProviderId) await savePrefs({ defaultProviderId: provider.id })
+    return provider
+  }
+
+  async function refreshModels(providerId: string) {
+    const provider = providerById(providerId)
+    if (!provider) return
+    const models = await listModels(await endpoint(providerId))
+    await saveProvider({ ...provider, models })
+  }
+
+  async function removeProvider(id: string) {
+    await deleteSecret(providerKey(id))
+    await execute('DELETE FROM providers WHERE id = $1', [id])
+    providers.value = providers.value.filter((p) => p.id !== id)
+    if (prefs.value.defaultProviderId === id) {
+      await savePrefs({ defaultProviderId: providers.value[0]?.id ?? null, defaultModel: null })
+    }
+  }
+
+  async function setFirecrawlKey(key: string) {
+    if (key) await setSecret(FIRECRAWL_KEY, key)
+    else await deleteSecret(FIRECRAWL_KEY)
+    hasFirecrawlKey.value = Boolean(key)
+  }
+
+  async function webSearchConfig(): Promise<WebSearchConfig | null> {
+    const apiKey = await getSecret(FIRECRAWL_KEY)
+    return apiKey ? { baseUrl: prefs.value.firecrawlUrl, apiKey } : null
+  }
+
+  async function savePersona(persona: Persona) {
+    await execute(
+      `INSERT INTO personas (id, name, description, created_at) VALUES ($1, $2, $3, $4)
+       ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description`,
+      [persona.id, persona.name, persona.description, Date.now()],
+    )
+    upsert(personas.value, persona)
+  }
+
+  async function removePersona(id: string) {
+    await execute('DELETE FROM personas WHERE id = $1', [id])
+    personas.value = personas.value.filter((p) => p.id !== id)
+    if (prefs.value.defaultPersonaId === id) await savePrefs({ defaultPersonaId: null })
+  }
+
+  async function savePreset(preset: Preset) {
+    await execute(
+      `INSERT INTO presets (id, name, system_prompt, params_json, created_at) VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT(id) DO UPDATE SET name = excluded.name, system_prompt = excluded.system_prompt,
+         params_json = excluded.params_json`,
+      [preset.id, preset.name, preset.systemPrompt, JSON.stringify(preset.params), Date.now()],
+    )
+    upsert(presets.value, preset)
+  }
+
+  async function removePreset(id: string) {
+    await execute('DELETE FROM presets WHERE id = $1', [id])
+    presets.value = presets.value.filter((p) => p.id !== id)
+  }
+
+  return {
+    providers,
+    personas,
+    presets,
+    prefs,
+    hasFirecrawlKey,
+    defaultProvider,
+    providerById,
+    personaById,
+    load,
+    savePrefs,
+    endpoint,
+    saveProvider,
+    refreshModels,
+    removeProvider,
+    setFirecrawlKey,
+    webSearchConfig,
+    savePersona,
+    removePersona,
+    savePreset,
+    removePreset,
+  }
+})

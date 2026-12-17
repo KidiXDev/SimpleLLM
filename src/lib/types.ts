@@ -1,0 +1,84 @@
+export interface Provider {
+  id: string
+  name: string
+  baseUrl: string
+  headers: Record<string, string>
+  models: string[]
+}
+
+export interface Params {
+  temperature?: number
+  top_p?: number
+  max_tokens?: number
+  frequency_penalty?: number
+  presence_penalty?: number
+}
+
+export interface ToolStep {
+  id: string
+  name: string
+  args: string
+  round: number
+  result?: string
+}
+
+export interface Variant {
+  content: string
+  reasoning?: string
+  tools?: ToolStep[]
+  error?: string
+}
+
+export interface Attachment {
+  name: string
+  dataUrl: string
+}
+
+export interface Message {
+  id: string
+  role: 'user' | 'assistant'
+  variants: Variant[]
+  active: number
+  attachments?: Attachment[]
+}
+
+export type ChatMode = 'chat' | 'roleplay'
+
+export interface Conversation {
+  id: string
+  title: string
+  mode: ChatMode
+  providerId: string | null
+  model: string | null
+  systemPrompt: string
+  params: Params
+  webSearch: boolean
+  characterId: string | null
+  personaId: string | null
+  private: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+export interface Persona {
+  id: string
+  name: string
+  description: string
+}
+
+export interface Preset {
+  id: string
+  name: string
+  systemPrompt: string
+  params: Params
+}
+
+export const activeVariant = (m: Message): Variant => m.variants[m.active] ?? { content: '' }
+
+export const newId = (): string => crypto.randomUUID()
+
+export function upsert<T extends { id: string }>(list: T[], item: T): void {
+  const i = list.findIndex((x) => x.id === item.id)
+  if (i === -1) list.push(item)
+  else list[i] = item
+}
