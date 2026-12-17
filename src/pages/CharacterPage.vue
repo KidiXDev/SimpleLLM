@@ -19,6 +19,7 @@ import {
   AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
+  AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
@@ -40,7 +41,7 @@ import { type CardData, type CardV3, type LoreEntry } from '@/lib/cards/card'
 import { exportCard } from '@/lib/exports'
 import { readAsDataUrl } from '@/lib/files'
 import { reportError } from '@/lib/notify'
-import { useCharacters } from '@/stores/characters'
+import { getCharacterAvatar, useCharacters } from '@/stores/characters'
 import { useChats } from '@/stores/chats'
 
 const props = defineProps<{ id: string }>()
@@ -54,11 +55,28 @@ const avatar = ref<string | null>(null)
 
 watch(
   () => props.id,
-  (id) => {
+  async (id, _, onCleanup) => {
+    let stale = false
+    onCleanup(() => {
+      stale = true
+    })
+    card.value = undefined
+    avatar.value = null
     const c = characters.byId(id)
-    if (!c) return void router.replace('/characters')
-    card.value = JSON.parse(JSON.stringify(c.card)) as CardV3
-    avatar.value = c.avatar
+    if (!c) {
+      await router.replace('/characters')
+      return
+    }
+    try {
+      const image = await getCharacterAvatar(id)
+      if (stale) return
+      avatar.value = image
+      card.value = JSON.parse(JSON.stringify(c.card)) as CardV3
+    } catch (error) {
+      if (stale) return
+      reportError(error)
+      await router.replace('/characters')
+    }
   },
   { immediate: true },
 )
@@ -127,7 +145,7 @@ async function startChat() {
 }
 
 async function remove() {
-  await characters.remove(props.id)
+  await chats.removeCharacter(props.id)
   await router.replace('/characters')
 }
 </script>
@@ -148,6 +166,7 @@ async function remove() {
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>Delete {{ card.data.name }}?</AlertDialogTitle>
+              <AlertDialogDescription>Its chats will lose this character.</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>

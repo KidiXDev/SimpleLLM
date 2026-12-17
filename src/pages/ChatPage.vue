@@ -25,6 +25,7 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from '@/components/ui/message-scroller'
+import { useCharacterAvatar } from '@/composables/useCharacterAvatar'
 import { exportConversation } from '@/lib/exports'
 import { reportError } from '@/lib/notify'
 import type { Attachment, Conversation, Message } from '@/lib/types'
@@ -54,6 +55,7 @@ watch(
 )
 
 const character = computed(() => characters.byId(conversation.value?.characterId ?? null))
+const avatar = useCharacterAvatar(() => character.value?.id)
 const running = computed(() => (props.id ? chats.isRunning(props.id) : false))
 const noProvider = computed(() => settings.providers.length === 0)
 const greeting = computed(() => {
@@ -147,9 +149,7 @@ const pickerModel = computed(
                   :last="i === messages.length - 1"
                   :streaming="running && i === messages.length - 1"
                   :name="character?.card.data.name"
-                  :avatar="
-                    conversation.mode === 'roleplay' ? (character?.avatar ?? null) : undefined
-                  "
+                  :avatar="conversation.mode === 'roleplay' ? avatar : undefined"
                 />
               </MessageScrollerItem>
             </TransitionGroup>

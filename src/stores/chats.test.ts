@@ -1,10 +1,12 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
+import { emptyCard } from '@/lib/cards/card'
 import { execute } from '@/lib/db'
 import { search } from '@/lib/firecrawl'
 import { streamChat } from '@/lib/openai'
 
+import { useCharacters } from './characters'
 import { useChats } from './chats'
 import { useSettings } from './settings'
 
@@ -61,6 +63,24 @@ describe('chats store', () => {
     const sql = vi.mocked(execute).mock.calls.map(([q]) => q)
     expect(sql.some((q) => q.includes('INSERT INTO conversations'))).toBe(true)
     expect(sql.filter((q) => q.includes('INSERT INTO messages')).length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('detaches private and unsaved chats when their character is deleted', async () => {
+    const character = await useCharacters().save({ id: 'c', card: emptyCard(), avatar: null })
+    const chats = useChats()
+    const draft = chats.create({ characterId: character.id })
+    const privateChat = chats.create({ characterId: character.id, private: true })
+    expect(draft.mode).toBe('roleplay')
+    expect(privateChat.mode).toBe('roleplay')
+
+    vi.mocked(execute).mockClear()
+    await chats.removeCharacter(character.id)
+
+    expect(draft).toMatchObject({ mode: 'chat', characterId: null })
+    expect(privateChat).toMatchObject({ mode: 'chat', characterId: null, private: true })
+    expect(execute).toHaveBeenCalledExactlyOnceWith('DELETE FROM characters WHERE id = $1', [
+      character.id,
+    ])
   })
 
   it('stops after three search rounds even if the provider keeps requesting tools', async () => {

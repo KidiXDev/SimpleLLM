@@ -48,7 +48,10 @@ async function saveConversation(c: Conversation) {
   await execute(
     `INSERT INTO conversations (id, title, mode, provider_id, model, system_prompt, params_json,
        web_search, character_id, persona_id, created_at, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+     VALUES ($1, $2,
+       CASE WHEN $3 = 'roleplay' AND $9 IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM characters WHERE id = $9) THEN 'chat' ELSE $3 END,
+       $4, $5, $6, $7, $8, (SELECT id FROM characters WHERE id = $9), $10, $11, $12)
      ON CONFLICT(id) DO UPDATE SET title = excluded.title, provider_id = excluded.provider_id,
        model = excluded.model, system_prompt = excluded.system_prompt,
        params_json = excluded.params_json, web_search = excluded.web_search,
@@ -187,6 +190,15 @@ export const useChats = defineStore('chats', () => {
     if (!persisted.delete(id)) return
     await execute('DELETE FROM messages WHERE conversation_id = $1', [id])
     await execute('DELETE FROM conversations WHERE id = $1', [id])
+  }
+
+  async function removeCharacter(id: string) {
+    await characters.remove(id)
+    for (const c of conversations.value) {
+      if (c.characterId !== id) continue
+      c.characterId = null
+      c.mode = 'chat'
+    }
   }
 
   function promptContext(c: Conversation): PromptContext {
@@ -358,6 +370,7 @@ export const useChats = defineStore('chats', () => {
     create,
     update,
     remove,
+    removeCharacter,
     send,
     regenerate,
     continueReply,

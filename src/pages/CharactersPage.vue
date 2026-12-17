@@ -13,6 +13,7 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
+import CharacterPortrait from '@/components/CharacterPortrait.vue'
 import ContextActions from '@/components/ContextActions.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import {
@@ -20,6 +21,7 @@ import {
   AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
+  AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
@@ -32,7 +34,7 @@ import { emptyCard } from '@/lib/cards/card'
 import { exportCard } from '@/lib/exports'
 import { reportError } from '@/lib/notify'
 import { newId } from '@/lib/types'
-import { useCharacters, type Character } from '@/stores/characters'
+import { getCharacterAvatar, useCharacters, type Character } from '@/stores/characters'
 import { useChats } from '@/stores/chats'
 
 const router = useRouter()
@@ -70,7 +72,7 @@ async function create() {
   await router.push(`/characters/${c.id}`)
 }
 
-const deletion = useDeleteConfirm((c: Character) => characters.remove(c.id))
+const deletion = useDeleteConfirm((c: Character) => chats.removeCharacter(c.id))
 const { target: deleting, open: deleteOpen } = deletion
 
 function cardActions(c: Character): Action[] {
@@ -81,9 +83,9 @@ function cardActions(c: Character): Action[] {
       label: 'Export PNG',
       icon: ImageDownIcon,
       separated: true,
-      run: () => exportCard(c.card, c.avatar, 'png'),
+      run: async () => exportCard(c.card, await getCharacterAvatar(c.id), 'png'),
     },
-    { label: 'Export JSON', icon: FileDownIcon, run: () => exportCard(c.card, c.avatar, 'json') },
+    { label: 'Export JSON', icon: FileDownIcon, run: () => exportCard(c.card, null, 'json') },
     deletion.action(c),
   ]
 }
@@ -147,19 +149,7 @@ async function startChat(characterId: string) {
             :to="`/characters/${c.id}`"
             class="relative block aspect-2/3 overflow-hidden rounded-2xl bg-muted shadow-(--lift) transition-transform duration-300 ease-out-expo group-hover:-translate-y-1"
           >
-            <img
-              v-if="c.avatar"
-              :src="c.avatar"
-              :alt="c.card.data.name"
-              class="size-full object-cover transition-transform duration-500 ease-out-expo group-hover:scale-[1.03]"
-              loading="lazy"
-            />
-            <span
-              v-else
-              class="lcd-dots grid size-full place-items-center font-pixel text-[48px] leading-none text-lcd-ink"
-            >
-              {{ c.card.data.name.slice(0, 1) }}
-            </span>
+            <CharacterPortrait :id="c.id" :name="c.card.data.name" />
             <span
               class="pixel-text absolute top-2 left-2 rounded-md bg-lcd-ink px-1.5 py-1 text-lcd shadow-sm"
             >
@@ -190,6 +180,7 @@ async function startChat(characterId: string) {
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Delete {{ deleting?.card.data.name }}?</AlertDialogTitle>
+          <AlertDialogDescription>Its chats will lose this character.</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
