@@ -1,17 +1,32 @@
 <script setup lang="ts">
-import { CheckIcon, PencilIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from '@lucide/vue'
+import {
+  CheckIcon,
+  GlobeIcon,
+  MonitorIcon,
+  MoonIcon,
+  PaletteIcon,
+  PencilIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  ServerIcon,
+  SlidersHorizontalIcon,
+  StarIcon,
+  SunIcon,
+  Trash2Icon,
+  UserRoundIcon,
+} from '@lucide/vue'
+import { useColorMode } from '@vueuse/core'
 import { ref } from 'vue'
 import { toast } from 'vue-sonner'
 
+import ContextActions from '@/components/ContextActions.vue'
+import DropdownActions from '@/components/DropdownActions.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import MochiPet from '@/components/pet/MochiPet.vue'
 import PixelPet from '@/components/pet/PixelPet.vue'
 import ProviderDialog from '@/components/settings/ProviderDialog.vue'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
@@ -19,19 +34,35 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
+import type { Action } from '@/lib/actions'
 import { reportError } from '@/lib/notify'
 import { newId, type Persona, type Provider } from '@/lib/types'
 import { useSettings, type Mascot } from '@/stores/settings'
 
 const settings = useSettings()
+const { store: theme } = useColorMode()
+
+const SECTIONS = [
+  { id: 'providers', label: 'Providers', icon: ServerIcon },
+  { id: 'search', label: 'Web search', icon: GlobeIcon },
+  { id: 'personas', label: 'Personas', icon: UserRoundIcon },
+  { id: 'presets', label: 'Presets', icon: SlidersHorizontalIcon },
+  { id: 'appearance', label: 'Appearance', icon: PaletteIcon },
+] as const
 
 const MASCOTS: { value: Mascot; label: string }[] = [
   { value: 'mochi', label: 'Mochi' },
   { value: 'pixel', label: 'Pip' },
 ]
 
+const THEMES = [
+  { value: 'light', icon: SunIcon, label: 'Light' },
+  { value: 'dark', icon: MoonIcon, label: 'Dark' },
+  { value: 'auto', icon: MonitorIcon, label: 'System' },
+] as const
+
+const section = ref<(typeof SECTIONS)[number]['id']>('providers')
 const dialogOpen = ref(false)
 const editing = ref<Provider>()
 const refreshing = ref<string>()
@@ -54,6 +85,26 @@ async function refresh(id: string) {
   }
 }
 
+function providerActions(p: Provider): Action[] {
+  return [
+    { label: 'Edit', icon: PencilIcon, run: () => openProvider(p) },
+    { label: 'Refresh models', icon: RefreshCwIcon, run: () => refresh(p.id) },
+    {
+      label: 'Make default',
+      icon: StarIcon,
+      disabled: settings.defaultProvider?.id === p.id,
+      run: () => settings.savePrefs({ defaultProviderId: p.id, defaultModel: null }),
+    },
+    {
+      label: 'Delete',
+      icon: Trash2Icon,
+      destructive: true,
+      separated: true,
+      run: () => settings.removeProvider(p.id),
+    },
+  ]
+}
+
 async function saveFirecrawl() {
   await settings.setFirecrawlKey(firecrawlKey.value.trim())
   firecrawlKey.value = ''
@@ -66,232 +117,321 @@ const savePersona = (p: Persona) => settings.savePersona(p).catch(reportError)
 <template>
   <div class="flex h-full min-w-0 flex-col">
     <PageHeader><h1 class="font-semibold">Settings</h1></PageHeader>
-    <div class="flex-1 overflow-y-auto">
-      <Tabs default-value="providers" class="mx-auto w-full max-w-3xl gap-6 px-6 pt-2 pb-10">
-        <TabsList>
-          <TabsTrigger value="providers">Providers</TabsTrigger>
-          <TabsTrigger value="search">Web search</TabsTrigger>
-          <TabsTrigger value="personas">Personas</TabsTrigger>
-          <TabsTrigger value="presets">Presets</TabsTrigger>
-          <TabsTrigger value="appearance">Appearance</TabsTrigger>
-        </TabsList>
 
-        <TabsContent value="providers" class="flex flex-col gap-4">
-          <div class="flex items-center justify-between">
-            <p class="text-sm text-muted-foreground">OpenAI-compatible APIs</p>
-            <Button size="sm" class="press rounded-lg" @click="openProvider()"
-              ><PlusIcon /> Add provider</Button
-            >
-          </div>
-          <Card v-for="p in settings.providers" :key="p.id" class="animate-rise">
-            <CardHeader class="flex flex-row items-start justify-between gap-4">
-              <div class="flex min-w-0 flex-col gap-1">
-                <CardTitle class="flex items-center gap-2">
-                  {{ p.name }}
-                  <Badge v-if="settings.defaultProvider?.id === p.id" variant="secondary">
-                    Default
-                  </Badge>
-                </CardTitle>
-                <CardDescription class="truncate">{{ p.baseUrl }}</CardDescription>
-              </div>
-              <div class="flex shrink-0 gap-1">
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label="Refresh models"
-                  :disabled="refreshing === p.id"
-                  @click="refresh(p.id)"
-                >
-                  <RefreshCwIcon :class="refreshing === p.id && 'animate-spin'" />
+    <div class="flex min-h-0 flex-1 flex-col lg:flex-row">
+      <nav
+        aria-label="Settings"
+        class="flex shrink-0 gap-1 overflow-x-auto px-3 pb-3 lg:w-56 lg:flex-col lg:overflow-visible lg:pt-2 lg:pb-0"
+      >
+        <button
+          v-for="s in SECTIONS"
+          :key="s.id"
+          type="button"
+          :aria-current="section === s.id ? 'page' : undefined"
+          class="flex h-9 shrink-0 items-center gap-2.5 rounded-lg px-3 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-[current=page]:bg-accent aria-[current=page]:font-medium aria-[current=page]:text-foreground [&_svg]:size-4"
+          @click="section = s.id"
+        >
+          <component :is="s.icon" />
+          <span class="flex-1 text-left">{{ s.label }}</span>
+          <span
+            v-if="s.id === 'providers' && settings.providers.length"
+            class="text-xs text-muted-foreground tabular-nums"
+            >{{ settings.providers.length }}</span
+          >
+        </button>
+      </nav>
+
+      <div class="min-h-0 flex-1 overflow-y-auto">
+        <Transition name="section" mode="out-in">
+          <section
+            :key="section"
+            class="mx-auto flex w-full max-w-2xl flex-col gap-5 px-6 pt-2 pb-12"
+          >
+            <template v-if="section === 'providers'">
+              <header class="flex min-h-9 items-center justify-between gap-4">
+                <h2 class="text-xl font-semibold tracking-tight">Providers</h2>
+                <Button size="sm" class="press rounded-lg" @click="openProvider()">
+                  <PlusIcon /> Add provider
                 </Button>
-                <Button size="icon-sm" variant="ghost" aria-label="Edit" @click="openProvider(p)">
-                  <PencilIcon />
-                </Button>
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label="Delete"
-                  @click="settings.removeProvider(p.id).catch(reportError)"
-                >
-                  <Trash2Icon />
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent
-              class="flex items-center justify-between gap-4 text-sm text-muted-foreground"
-            >
-              <span>{{ p.models.length }} models</span>
-              <Button
-                v-if="settings.defaultProvider?.id !== p.id"
-                size="sm"
-                variant="outline"
-                @click="
-                  settings
-                    .savePrefs({ defaultProviderId: p.id, defaultModel: null })
-                    .catch(reportError)
-                "
+              </header>
+              <div
+                v-if="settings.providers.length"
+                class="divide-y overflow-hidden rounded-2xl border bg-card"
               >
-                Make default
-              </Button>
-            </CardContent>
-          </Card>
-        </TabsContent>
+                <ContextActions
+                  v-for="p in settings.providers"
+                  :key="p.id"
+                  :actions="providerActions(p)"
+                >
+                  <div class="flex items-center gap-3 px-4 py-3.5">
+                    <span
+                      class="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/15 text-base font-semibold text-foreground"
+                      aria-hidden="true"
+                    >
+                      {{ p.name.slice(0, 1).toUpperCase() }}
+                    </span>
+                    <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span class="flex items-center gap-2 text-sm font-medium">
+                        <span class="truncate">{{ p.name }}</span>
+                        <span
+                          v-if="settings.defaultProvider?.id === p.id"
+                          class="rounded-full bg-primary/20 px-2 py-0.5 text-[0.6875rem] font-medium"
+                          >Default</span
+                        >
+                      </span>
+                      <span class="truncate text-xs text-muted-foreground">
+                        {{ p.baseUrl }} · {{ p.models.length }} models
+                      </span>
+                    </div>
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label="Refresh models"
+                      :disabled="refreshing === p.id"
+                      @click="refresh(p.id)"
+                    >
+                      <RefreshCwIcon :class="refreshing === p.id && 'animate-spin'" />
+                    </Button>
+                    <DropdownActions :actions="providerActions(p)" label="Provider actions" />
+                  </div>
+                </ContextActions>
+              </div>
+              <div
+                v-else
+                class="flex flex-col items-center gap-3 rounded-2xl border border-dashed px-6 py-10 text-center"
+              >
+                <p class="text-sm text-muted-foreground">No providers yet</p>
+                <Button size="sm" variant="outline" class="rounded-lg" @click="openProvider()">
+                  <PlusIcon /> Add provider
+                </Button>
+              </div>
+            </template>
 
-        <TabsContent value="search">
-          <Card>
-            <CardHeader>
-              <CardTitle>Firecrawl</CardTitle>
-              <CardDescription>Used when web search is on in a chat.</CardDescription>
-            </CardHeader>
-            <CardContent class="flex flex-col gap-4">
-              <div class="flex flex-col gap-2">
-                <Label for="fc-url">API URL</Label>
-                <Input
-                  id="fc-url"
-                  :model-value="settings.prefs.firecrawlUrl"
-                  @change="
+            <template v-else-if="section === 'search'">
+              <header class="flex min-h-9 items-center gap-3">
+                <h2 class="text-xl font-semibold tracking-tight">Web search</h2>
+                <span
+                  class="rounded-full px-2 py-0.5 text-[0.6875rem] font-medium"
+                  :class="
+                    settings.hasFirecrawlKey ? 'bg-primary/20' : 'bg-muted text-muted-foreground'
+                  "
+                >
+                  {{ settings.hasFirecrawlKey ? 'On' : 'Off' }}
+                </span>
+              </header>
+              <div class="divide-y rounded-2xl border bg-card">
+                <label class="flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:gap-4">
+                  <span class="text-sm font-medium sm:w-32">Firecrawl URL</span>
+                  <Input
+                    :model-value="settings.prefs.firecrawlUrl"
+                    class="flex-1"
+                    @change="
+                      settings
+                        .savePrefs({
+                          firecrawlUrl: ($event.target as HTMLInputElement).value.trim(),
+                        })
+                        .catch(reportError)
+                    "
+                  />
+                </label>
+                <form
+                  class="flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:gap-4"
+                  @submit.prevent="saveFirecrawl().catch(reportError)"
+                >
+                  <label for="fc-key" class="text-sm font-medium sm:w-32">API key</label>
+                  <div class="flex flex-1 gap-2">
+                    <Input
+                      id="fc-key"
+                      v-model="firecrawlKey"
+                      type="password"
+                      autocomplete="off"
+                      class="flex-1"
+                      :placeholder="settings.hasFirecrawlKey ? 'Saved' : 'fc-…'"
+                    />
+                    <Button type="submit" class="press rounded-lg" :disabled="!firecrawlKey.trim()">
+                      Save
+                    </Button>
+                    <Button
+                      v-if="settings.hasFirecrawlKey"
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Remove key"
+                      @click="settings.setFirecrawlKey('').catch(reportError)"
+                    >
+                      <Trash2Icon />
+                    </Button>
+                  </div>
+                </form>
+              </div>
+            </template>
+
+            <template v-else-if="section === 'personas'">
+              <header class="flex min-h-9 items-center justify-between gap-4">
+                <h2 class="text-xl font-semibold tracking-tight">Personas</h2>
+                <Button
+                  size="sm"
+                  class="press rounded-lg"
+                  @click="savePersona({ id: newId(), name: 'New persona', description: '' })"
+                >
+                  <PlusIcon /> Add persona
+                </Button>
+              </header>
+              <div
+                class="flex items-center justify-between gap-4 rounded-2xl border bg-card px-4 py-3.5"
+              >
+                <span class="text-sm font-medium">Default persona</span>
+                <Select
+                  :model-value="settings.prefs.defaultPersonaId ?? 'none'"
+                  @update:model-value="
                     settings
-                      .savePrefs({ firecrawlUrl: ($event.target as HTMLInputElement).value.trim() })
+                      .savePrefs({ defaultPersonaId: $event === 'none' ? null : String($event) })
                       .catch(reportError)
                   "
-                />
+                >
+                  <SelectTrigger size="sm" class="w-48"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">User</SelectItem>
+                    <SelectItem v-for="p in settings.personas" :key="p.id" :value="p.id">
+                      {{ p.name }}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
-              <form
-                class="flex flex-col gap-2"
-                @submit.prevent="saveFirecrawl().catch(reportError)"
-              >
-                <Label for="fc-key">API key</Label>
-                <div class="flex gap-2">
-                  <Input
-                    id="fc-key"
-                    v-model="firecrawlKey"
-                    type="password"
-                    autocomplete="off"
-                    :placeholder="settings.hasFirecrawlKey ? 'Saved' : 'fc-…'"
+              <TransitionGroup tag="div" name="list" class="flex flex-col gap-3">
+                <div
+                  v-for="p in settings.personas"
+                  :key="p.id"
+                  class="flex flex-col gap-2 rounded-2xl border bg-card p-3"
+                >
+                  <div class="flex items-center gap-2">
+                    <span
+                      class="grid size-8 shrink-0 place-items-center rounded-lg bg-accent text-sm font-semibold"
+                      aria-hidden="true"
+                      >{{ p.name.slice(0, 1).toUpperCase() }}</span
+                    >
+                    <Input
+                      :model-value="p.name"
+                      aria-label="Name"
+                      class="h-8 border-transparent bg-transparent font-medium shadow-none hover:border-input focus-visible:border-input"
+                      @change="
+                        savePersona({ ...p, name: ($event.target as HTMLInputElement).value })
+                      "
+                    />
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label="Delete persona"
+                      @click="settings.removePersona(p.id).catch(reportError)"
+                    >
+                      <Trash2Icon />
+                    </Button>
+                  </div>
+                  <Textarea
+                    :model-value="p.description"
+                    placeholder="Description"
+                    class="min-h-20"
+                    @change="
+                      savePersona({
+                        ...p,
+                        description: ($event.target as HTMLTextAreaElement).value,
+                      })
+                    "
                   />
-                  <Button type="submit" :disabled="!firecrawlKey.trim()">Save</Button>
+                </div>
+              </TransitionGroup>
+            </template>
+
+            <template v-else-if="section === 'presets'">
+              <header class="flex min-h-9 items-center">
+                <h2 class="text-xl font-semibold tracking-tight">Presets</h2>
+              </header>
+              <div v-if="settings.presets.length" class="divide-y rounded-2xl border bg-card">
+                <div
+                  v-for="p in settings.presets"
+                  :key="p.id"
+                  class="flex items-center gap-3 px-4 py-2.5 text-sm"
+                >
+                  <SlidersHorizontalIcon class="size-4 text-muted-foreground" />
+                  <span class="flex-1 truncate font-medium">{{ p.name }}</span>
                   <Button
-                    v-if="settings.hasFirecrawlKey"
-                    type="button"
-                    variant="outline"
-                    @click="settings.setFirecrawlKey('').catch(reportError)"
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label="Delete preset"
+                    @click="settings.removePreset(p.id).catch(reportError)"
                   >
-                    Remove
+                    <Trash2Icon />
                   </Button>
                 </div>
-              </form>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="personas" class="flex flex-col gap-4">
-          <div class="flex items-center justify-between gap-4">
-            <div class="flex items-center gap-2">
-              <Label>Default</Label>
-              <Select
-                :model-value="settings.prefs.defaultPersonaId ?? 'none'"
-                @update:model-value="
-                  settings
-                    .savePrefs({ defaultPersonaId: $event === 'none' ? null : String($event) })
-                    .catch(reportError)
-                "
+              </div>
+              <p
+                v-else
+                class="rounded-2xl border border-dashed px-6 py-10 text-center text-sm text-muted-foreground"
               >
-                <SelectTrigger size="sm" class="w-48"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">User</SelectItem>
-                  <SelectItem v-for="p in settings.personas" :key="p.id" :value="p.id">
-                    {{ p.name }}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <Button
-              size="sm"
-              @click="savePersona({ id: newId(), name: 'New persona', description: '' })"
-            >
-              <PlusIcon /> Add persona
-            </Button>
-          </div>
-          <Card v-for="p in settings.personas" :key="p.id">
-            <CardContent class="flex flex-col gap-3">
-              <div class="flex gap-2">
-                <Input
-                  :model-value="p.name"
-                  aria-label="Name"
-                  @change="savePersona({ ...p, name: ($event.target as HTMLInputElement).value })"
-                />
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label="Delete"
-                  @click="settings.removePersona(p.id).catch(reportError)"
-                >
-                  <Trash2Icon />
-                </Button>
-              </div>
-              <Textarea
-                :model-value="p.description"
-                placeholder="Description"
-                @change="
-                  savePersona({ ...p, description: ($event.target as HTMLTextAreaElement).value })
-                "
-              />
-            </CardContent>
-          </Card>
-        </TabsContent>
+                Save presets from a chat's settings.
+              </p>
+            </template>
 
-        <TabsContent value="presets" class="flex flex-col gap-2">
-          <p v-if="!settings.presets.length" class="text-sm text-muted-foreground">
-            Save presets from a chat's settings.
-          </p>
-          <div
-            v-for="p in settings.presets"
-            :key="p.id"
-            class="flex items-center justify-between rounded-lg border px-4 py-2 text-sm"
-          >
-            <span class="truncate">{{ p.name }}</span>
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label="Delete"
-              @click="settings.removePreset(p.id).catch(reportError)"
-            >
-              <Trash2Icon />
-            </Button>
-          </div>
-        </TabsContent>
-
-        <TabsContent value="appearance" class="flex flex-col gap-3">
-          <h2 class="text-sm font-medium">Mascot</h2>
-          <div role="radiogroup" aria-label="Mascot" class="grid grid-cols-2 gap-4">
-            <button
-              v-for="m in MASCOTS"
-              :key="m.value"
-              type="button"
-              role="radio"
-              :aria-checked="settings.prefs.mascot === m.value"
-              class="group flex flex-col items-center gap-3 rounded-2xl border bg-card p-5 transition-[border-color,box-shadow,transform] duration-300 ease-out-expo hover:-translate-y-0.5 aria-checked:border-primary aria-checked:shadow-(--lift)"
-              @click="settings.savePrefs({ mascot: m.value }).catch(reportError)"
-            >
-              <div class="grid h-32 w-full place-items-center rounded-xl bg-muted">
-                <div
-                  v-if="m.value === 'pixel'"
-                  class="lcd-dots rounded-xl p-3 text-lcd-ink shadow-[inset_0_2px_6px_oklch(0_0_0/0.22)]"
-                >
-                  <PixelPet class="w-[88px]" />
+            <template v-else>
+              <header class="flex min-h-9 items-center">
+                <h2 class="text-xl font-semibold tracking-tight">Appearance</h2>
+              </header>
+              <div class="flex flex-col gap-3">
+                <h3 class="text-sm font-medium">Mascot</h3>
+                <div role="radiogroup" aria-label="Mascot" class="grid grid-cols-2 gap-4">
+                  <button
+                    v-for="m in MASCOTS"
+                    :key="m.value"
+                    type="button"
+                    role="radio"
+                    :aria-checked="settings.prefs.mascot === m.value"
+                    class="group flex flex-col items-center gap-3 rounded-2xl border bg-card p-4 transition-[border-color,box-shadow,transform] duration-300 ease-out-expo hover:-translate-y-0.5 aria-checked:border-primary aria-checked:shadow-(--lift)"
+                    @click="settings.savePrefs({ mascot: m.value }).catch(reportError)"
+                  >
+                    <div class="grid h-32 w-full place-items-center rounded-xl bg-muted">
+                      <div
+                        v-if="m.value === 'pixel'"
+                        class="lcd-dots rounded-xl p-3 text-lcd-ink shadow-[inset_0_2px_6px_oklch(0_0_0/0.22)]"
+                      >
+                        <PixelPet class="w-[88px]" />
+                      </div>
+                      <MochiPet v-else class="w-28" />
+                    </div>
+                    <span class="flex w-full items-center justify-between px-1 text-sm font-medium">
+                      {{ m.label }}
+                      <CheckIcon
+                        class="size-4 text-primary opacity-0 transition-opacity group-aria-checked:opacity-100"
+                      />
+                    </span>
+                  </button>
                 </div>
-                <MochiPet v-else class="w-28" />
               </div>
-              <span class="flex w-full items-center justify-between text-sm font-medium">
-                {{ m.label }}
-                <CheckIcon
-                  class="size-4 text-primary opacity-0 transition-opacity group-aria-checked:opacity-100"
-                />
-              </span>
-            </button>
-          </div>
-        </TabsContent>
-      </Tabs>
+              <div
+                class="flex items-center justify-between gap-4 rounded-2xl border bg-card px-4 py-3.5"
+              >
+                <span class="text-sm font-medium">Theme</span>
+                <div
+                  class="flex gap-0.5 rounded-lg bg-muted p-0.5"
+                  role="radiogroup"
+                  aria-label="Theme"
+                >
+                  <button
+                    v-for="t in THEMES"
+                    :key="t.value"
+                    type="button"
+                    role="radio"
+                    :aria-checked="theme === t.value"
+                    class="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs text-muted-foreground transition-colors hover:text-foreground aria-checked:bg-card aria-checked:text-foreground aria-checked:shadow-sm [&_svg]:size-3.5"
+                    @click="theme = t.value"
+                  >
+                    <component :is="t.icon" /> {{ t.label }}
+                  </button>
+                </div>
+              </div>
+            </template>
+          </section>
+        </Transition>
+      </div>
     </div>
     <ProviderDialog v-model:open="dialogOpen" :provider="editing" />
   </div>
