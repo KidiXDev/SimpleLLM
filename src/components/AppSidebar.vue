@@ -8,13 +8,15 @@ import {
   MonitorIcon,
   MoonIcon,
   PencilIcon,
+  PinIcon,
+  PinOffIcon,
   SearchIcon,
   SettingsIcon,
   SquarePenIcon,
   SunIcon,
   UsersIcon,
 } from '@lucide/vue'
-import { useColorMode } from '@vueuse/core'
+import { useColorMode, watchDebounced } from '@vueuse/core'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -76,19 +78,35 @@ const { target: deleting, open: deleteOpen } = deletion
 
 const DAY = 86_400_000
 
+const messageMatches = ref(new Set<string>())
+watchDebounced(
+  query,
+  async (value) => {
+    const q = value.trim()
+    const matches = q
+      ? await chats.searchMessages(q).catch(() => new Set<string>())
+      : new Set<string>()
+    if (value === query.value) messageMatches.value = matches
+  },
+  { debounce: 200 },
+)
+
 const groups = computed(() => {
   const q = query.value.trim().toLowerCase()
   const list = q
-    ? chats.sorted.filter((c) => !c.private && c.title.toLowerCase().includes(q))
+    ? chats.sorted.filter(
+        (c) => !c.private && (c.title.toLowerCase().includes(q) || messageMatches.value.has(c.id)),
+      )
     : chats.sorted
   const today = new Date().setHours(0, 0, 0, 0)
   const buckets = [
+    { label: 'Pinned', items: [] as Conversation[] },
     { label: 'Today', items: [] as Conversation[] },
     { label: 'Yesterday', items: [] as Conversation[] },
     { label: 'Earlier', items: [] as Conversation[] },
   ]
   for (const c of list) {
-    const bucket = c.updatedAt >= today ? 0 : c.updatedAt >= today - DAY ? 1 : 2
+    const bucket = c.pinned ? 0 : c.updatedAt >= today ? 1 : c.updatedAt >= today - DAY ? 2 : 3
     buckets[bucket]?.items.push(c)
   }
   return buckets.filter((b) => b.items.length)
@@ -113,6 +131,9 @@ async function rename() {
 
 function chatActions(c: Conversation): Action[] {
   return [
+    c.pinned
+      ? { label: 'Unpin', icon: PinOffIcon, run: () => chats.setPinned(c, false) }
+      : { label: 'Pin', icon: PinIcon, run: () => chats.setPinned(c, true) },
     { label: 'Rename', icon: PencilIcon, run: () => startRename(c) },
     ...(c.private
       ? []

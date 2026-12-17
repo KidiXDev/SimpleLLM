@@ -68,6 +68,7 @@ export interface Conversation {
   characterId: string | null
   personaId: string | null
   private: boolean
+  pinned: boolean
   createdAt: number
   updatedAt: number
 }

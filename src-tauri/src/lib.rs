@@ -54,6 +54,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/003_provider_model_id.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 4,
+            description: "pinned_conversations",
+            sql: include_str!("../migrations/004_pinned_conversations.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

@@ -16,6 +16,7 @@ const conversation = (patch: Partial<Conversation> = {}): Conversation => ({
   characterId: null,
   personaId: null,
   private: false,
+  pinned: false,
   createdAt: 0,
   updatedAt: 0,
   ...patch,

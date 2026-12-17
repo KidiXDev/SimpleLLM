@@ -35,6 +35,7 @@ interface ConversationRow {
   web_search: number
   character_id: string | null
   persona_id: string | null
+  pinned: number
   created_at: number
   updated_at: number
 }
@@ -49,15 +50,16 @@ async function saveConversation(c: Conversation) {
   if (c.private) return
   await execute(
     `INSERT INTO conversations (id, title, mode, provider_id, model, system_prompt, params_json,
-       web_search, character_id, persona_id, created_at, updated_at)
+       web_search, character_id, persona_id, created_at, updated_at, pinned)
      VALUES ($1, $2,
        CASE WHEN $3 = 'roleplay' AND $9 IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM characters WHERE id = $9) THEN 'chat' ELSE $3 END,
-       $4, $5, $6, $7, $8, (SELECT id FROM characters WHERE id = $9), $10, $11, $12)
+       $4, $5, $6, $7, $8, (SELECT id FROM characters WHERE id = $9), $10, $11, $12, $13)
      ON CONFLICT(id) DO UPDATE SET title = excluded.title, provider_id = excluded.provider_id,
        model = excluded.model, system_prompt = excluded.system_prompt,
        params_json = excluded.params_json, web_search = excluded.web_search,
-       persona_id = excluded.persona_id, updated_at = excluded.updated_at`,
+       persona_id = excluded.persona_id, updated_at = excluded.updated_at,
+       pinned = excluded.pinned`,
     [
       c.id,
       c.title,
@@ -71,8 +73,20 @@ async function saveConversation(c: Conversation) {
       c.personaId,
       c.createdAt,
       c.updatedAt,
+      c.pinned ? 1 : 0,
     ],
   )
+}
+
+/** IDs of saved chats with a message containing `query`, case-insensitive for ASCII. */
+async function searchMessages(query: string): Promise<Set<string>> {
+  const pattern = `%${query.replace(/[\\%_]/g, '\\$&')}%`
+  const rows = await select<{ conversation_id: string }>(
+    `SELECT DISTINCT m.conversation_id FROM messages m, json_each(m.data_json, '$.variants') v
+     WHERE json_extract(v.value, '$.content') LIKE $1 ESCAPE '\\'`,
+    [pattern],
+  )
+  return new Set(rows.map((r) => r.conversation_id))
 }
 
 export const useChats = defineStore('chats', () => {
@@ -105,6 +119,7 @@ export const useChats = defineStore('chats', () => {
       characterId: r.character_id,
       personaId: r.persona_id,
       private: false,
+      pinned: r.pinned === 1,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
     }))
@@ -163,6 +178,7 @@ export const useChats = defineStore('chats', () => {
       characterId: character?.id ?? null,
       personaId: persona?.id ?? null,
       private: options.private ?? false,
+      pinned: false,
       createdAt: now,
       updatedAt: now,
     }
@@ -354,6 +370,11 @@ export const useChats = defineStore('chats', () => {
     return { version: 1, conversation: { ...c }, messages: await loadMessages(c.id) }
   }
 
+  async function setPinned(c: Conversation, pinned: boolean) {
+    c.pinned = pinned
+    if (persisted.has(c.id)) await saveConversation(c)
+  }
+
   return {
     conversations,
     sorted,
@@ -376,5 +397,7 @@ export const useChats = defineStore('chats', () => {
     removeMessage,
     stop,
     exportChat,
+    searchMessages,
+    setPinned,
   }
 })
