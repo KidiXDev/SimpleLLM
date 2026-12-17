@@ -37,8 +37,8 @@ import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { type CardData, type CardV3, type LoreEntry } from '@/lib/cards/card'
-import { cardToPng } from '@/lib/cards/io'
-import { avatarPng, readAsDataUrl, safeFileName, saveFile } from '@/lib/files'
+import { exportCard } from '@/lib/exports'
+import { readAsDataUrl } from '@/lib/files'
 import { reportError } from '@/lib/notify'
 import { useCharacters } from '@/stores/characters'
 import { useChats } from '@/stores/chats'
@@ -117,13 +117,7 @@ async function save() {
 }
 
 async function exportAs(format: 'png' | 'json') {
-  if (!card.value) return
-  const name = safeFileName(card.value.data.name)
-  const contents =
-    format === 'json'
-      ? JSON.stringify(card.value, null, 2)
-      : cardToPng(card.value, await avatarPng(avatar.value))
-  if (await saveFile(`${name}.${format}`, contents, format)) toast.success('Exported')
+  if (card.value) await exportCard(card.value, avatar.value, format)
 }
 
 async function startChat() {

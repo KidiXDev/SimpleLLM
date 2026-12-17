@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  DownloadIcon,
   DramaIcon,
   EllipsisIcon,
   GhostIcon,
@@ -11,13 +12,14 @@ import {
   SettingsIcon,
   SquarePenIcon,
   SunIcon,
-  Trash2Icon,
   UsersIcon,
 } from '@lucide/vue'
 import { useColorMode } from '@vueuse/core'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import ContextActions from '@/components/ContextActions.vue'
+import DropdownActions from '@/components/DropdownActions.vue'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -35,12 +37,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import {
   Sidebar,
@@ -57,6 +53,9 @@ import {
   SidebarMenuItem,
 } from '@/components/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import type { Action } from '@/lib/actions'
+import { exportConversation } from '@/lib/exports'
 import { reportError } from '@/lib/notify'
 import type { Conversation } from '@/lib/types'
 import { useChats } from '@/stores/chats'
@@ -69,7 +68,11 @@ const { store: theme } = useColorMode()
 const query = ref('')
 const renaming = ref<Conversation>()
 const renameTo = ref('')
-const deleting = ref<Conversation>()
+const deletion = useDeleteConfirm(async (c: Conversation) => {
+  await chats.remove(c.id)
+  if (route.params['id'] === c.id) await router.replace('/')
+})
+const { target: deleting, open: deleteOpen } = deletion
 
 const DAY = 86_400_000
 
@@ -108,12 +111,14 @@ async function rename() {
   renaming.value = undefined
 }
 
-async function confirmDelete() {
-  const c = deleting.value
-  deleting.value = undefined
-  if (!c) return
-  await chats.remove(c.id)
-  if (route.params['id'] === c.id) await router.replace('/')
+function chatActions(c: Conversation): Action[] {
+  return [
+    { label: 'Rename', icon: PencilIcon, run: () => startRename(c) },
+    ...(c.private
+      ? []
+      : [{ label: 'Export', icon: DownloadIcon, run: () => exportConversation(c) }]),
+    deletion.action(c),
+  ]
 }
 
 const THEMES = [
@@ -165,29 +170,21 @@ const THEMES = [
             class="relative flex w-full min-w-0 flex-col gap-0.5"
           >
             <SidebarMenuItem v-for="c in group.items" :key="c.id">
-              <SidebarMenuButton as-child :is-active="route.params['id'] === c.id">
-                <RouterLink :to="`/c/${c.id}`">
-                  <GhostIcon v-if="c.private" />
-                  <DramaIcon v-else-if="c.mode === 'roleplay'" />
-                  <MessageSquareIcon v-else />
-                  <span class="truncate">{{ c.title }}</span>
-                </RouterLink>
-              </SidebarMenuButton>
-              <DropdownMenu>
-                <DropdownMenuTrigger as-child>
-                  <SidebarMenuAction show-on-hover aria-label="Chat actions">
-                    <EllipsisIcon />
-                  </SidebarMenuAction>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent side="right" align="start">
-                  <DropdownMenuItem @select="startRename(c)"
-                    ><PencilIcon /> Rename</DropdownMenuItem
-                  >
-                  <DropdownMenuItem variant="destructive" @select="deleting = c">
-                    <Trash2Icon /> Delete
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <ContextActions :actions="chatActions(c)">
+                <SidebarMenuButton as-child :is-active="route.params['id'] === c.id">
+                  <RouterLink :to="`/c/${c.id}`">
+                    <GhostIcon v-if="c.private" />
+                    <DramaIcon v-else-if="c.mode === 'roleplay'" />
+                    <MessageSquareIcon v-else />
+                    <span class="truncate">{{ c.title }}</span>
+                  </RouterLink>
+                </SidebarMenuButton>
+              </ContextActions>
+              <DropdownActions :actions="chatActions(c)" side="right">
+                <SidebarMenuAction show-on-hover aria-label="Chat actions">
+                  <EllipsisIcon />
+                </SidebarMenuAction>
+              </DropdownActions>
             </SidebarMenuItem>
           </TransitionGroup>
         </SidebarGroupContent>
@@ -235,14 +232,14 @@ const THEMES = [
     </DialogContent>
   </Dialog>
 
-  <AlertDialog :open="!!deleting" @update:open="!$event && (deleting = undefined)">
+  <AlertDialog v-model:open="deleteOpen">
     <AlertDialogContent>
       <AlertDialogHeader>
         <AlertDialogTitle>Delete “{{ deleting?.title }}”?</AlertDialogTitle>
       </AlertDialogHeader>
       <AlertDialogFooter>
         <AlertDialogCancel>Cancel</AlertDialogCancel>
-        <AlertDialogAction variant="destructive" @click="confirmDelete().catch(reportError)">
+        <AlertDialogAction variant="destructive" @click="deletion.confirm().catch(reportError)">
           Delete
         </AlertDialogAction>
       </AlertDialogFooter>

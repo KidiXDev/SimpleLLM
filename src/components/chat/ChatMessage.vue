@@ -7,11 +7,13 @@ import {
   FastForwardIcon,
   PencilIcon,
   RefreshCwIcon,
+  TextSelectIcon,
   Trash2Icon,
 } from '@lucide/vue'
 import { useClipboard } from '@vueuse/core'
 import { computed, ref } from 'vue'
 
+import ContextActions from '@/components/ContextActions.vue'
 import PixelPet from '@/components/pet/PixelPet.vue'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Bubble, BubbleContent } from '@/components/ui/bubble'
@@ -25,6 +27,7 @@ import {
 } from '@/components/ui/message'
 import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import type { Action } from '@/lib/actions'
 import { activeVariant, type Conversation, type Message as ChatMessage } from '@/lib/types'
 import { useChats } from '@/stores/chats'
 
@@ -68,162 +71,212 @@ async function saveEdit() {
   editing.value = false
 }
 
+const selection = ref('')
+function captureSelection() {
+  selection.value = window.getSelection()?.toString().trim() ?? ''
+}
+
+const actions = computed<Action[]>(() => {
+  const reply = props.last && !isUser.value
+  const list: Action[] = []
+  if (selection.value) {
+    const text = selection.value
+    list.push({ label: 'Copy selection', icon: TextSelectIcon, run: () => copy(text) })
+  }
+  list.push(
+    { label: 'Copy', icon: CopyIcon, run: () => copy(variant.value.content) },
+    { label: 'Edit', icon: PencilIcon, disabled: busy.value, run: startEdit },
+  )
+  if (reply) {
+    list.push(
+      {
+        label: 'Regenerate',
+        icon: RefreshCwIcon,
+        disabled: busy.value,
+        run: () => chats.regenerate(props.conversation, props.message.id),
+      },
+      {
+        label: 'Continue',
+        icon: FastForwardIcon,
+        disabled: busy.value || !variant.value.content,
+        run: () => chats.continueReply(props.conversation, props.message.id),
+      },
+    )
+  }
+  list.push({
+    label: 'Delete',
+    icon: Trash2Icon,
+    destructive: true,
+    separated: true,
+    disabled: busy.value,
+    run: () => chats.removeMessage(props.conversation, props.message.id),
+  })
+  return list
+})
+
 const run = (action: Promise<unknown>) => {
   action.catch((e: unknown) => console.error(e))
 }
 </script>
 
 <template>
-  <Message :align="isUser ? 'end' : 'start'">
-    <MessageAvatar v-if="!isUser && avatar !== undefined" class="size-8">
-      <Avatar class="size-8">
-        <AvatarImage v-if="avatar" :src="avatar" :alt="name ?? ''" />
-        <AvatarFallback>{{ name?.slice(0, 1) }}</AvatarFallback>
-      </Avatar>
-    </MessageAvatar>
-    <MessageContent>
-      <MessageHeader v-if="!isUser && name">{{ name }}</MessageHeader>
+  <ContextActions :actions="actions" :disabled="editing" @open="captureSelection">
+    <Message :align="isUser ? 'end' : 'start'">
+      <MessageAvatar v-if="!isUser && avatar !== undefined" class="size-8">
+        <Avatar class="size-8">
+          <AvatarImage v-if="avatar" :src="avatar" :alt="name ?? ''" />
+          <AvatarFallback>{{ name?.slice(0, 1) }}</AvatarFallback>
+        </Avatar>
+      </MessageAvatar>
+      <MessageContent>
+        <MessageHeader v-if="!isUser && name">{{ name }}</MessageHeader>
 
-      <div v-if="message.attachments?.length" class="flex flex-wrap justify-end gap-2">
-        <img
-          v-for="file in message.attachments"
-          :key="file.name"
-          :src="file.dataUrl"
-          :alt="file.name"
-          class="max-h-48 rounded-lg border object-cover"
-        />
-      </div>
-
-      <div v-if="editing" class="flex w-full flex-col gap-2">
-        <Textarea v-model="draft" class="max-h-[60vh] min-h-24" />
-        <div class="flex justify-end gap-2">
-          <Button size="sm" variant="ghost" @click="editing = false">Cancel</Button>
-          <Button size="sm" @click="run(saveEdit())">Save</Button>
+        <div v-if="message.attachments?.length" class="flex flex-wrap justify-end gap-2">
+          <img
+            v-for="file in message.attachments"
+            :key="file.name"
+            :src="file.dataUrl"
+            :alt="file.name"
+            class="max-h-48 rounded-lg border object-cover"
+          />
         </div>
-      </div>
 
-      <Bubble v-else-if="isUser" align="end" variant="muted">
-        <BubbleContent
-          class="rounded-2xl rounded-br-md bg-secondary px-4 py-2.5 text-[0.9375rem] leading-relaxed whitespace-pre-wrap text-secondary-foreground"
-          >{{ variant.content }}</BubbleContent
-        >
-      </Bubble>
-
-      <template v-else>
-        <Reasoning
-          v-if="variant.reasoning"
-          :text="variant.reasoning"
-          :running="streaming && !variant.content"
-        />
-        <ToolSteps v-if="variant.tools?.length" :steps="variant.tools" />
-        <div
-          v-if="waiting"
-          class="lcd-dots w-fit animate-pop rounded-lg px-2 py-1.5 text-lcd-ink shadow-[inset_0_1px_3px_oklch(0_0_0/0.18)]"
-        >
-          <PixelPet mood="thinking" class="w-11" />
+        <div v-if="editing" class="flex w-full flex-col gap-2">
+          <Textarea v-model="draft" class="max-h-[60vh] min-h-24" />
+          <div class="flex justify-end gap-2">
+            <Button size="sm" variant="ghost" @click="editing = false">Cancel</Button>
+            <Button size="sm" @click="run(saveEdit())">Save</Button>
+          </div>
         </div>
-        <Markdown v-if="variant.content" :value="variant.content" :streaming="streaming" />
-        <Bubble v-if="variant.error" variant="destructive">
-          <BubbleContent>{{ variant.error }}</BubbleContent>
+
+        <Bubble v-else-if="isUser" align="end" variant="muted">
+          <BubbleContent
+            class="rounded-2xl rounded-br-md bg-secondary px-4 py-2.5 text-[0.9375rem] leading-relaxed whitespace-pre-wrap text-secondary-foreground"
+            >{{ variant.content }}</BubbleContent
+          >
         </Bubble>
-      </template>
 
-      <MessageFooter
-        v-if="!editing && !streaming"
-        class="-ml-1.5 gap-0.5 text-muted-foreground opacity-0 transition-opacity duration-200 group-hover/message:opacity-100 focus-within:opacity-100"
-        :class="last && !isUser && 'opacity-100'"
-      >
-        <template v-if="message.variants.length > 1 || (last && !isUser)">
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-label="Previous"
-            :disabled="message.active === 0 || busy"
-            @click="run(chats.swipe(conversation, message.id, -1))"
+        <template v-else>
+          <Reasoning
+            v-if="variant.reasoning"
+            :text="variant.reasoning"
+            :running="streaming && !variant.content"
+          />
+          <ToolSteps v-if="variant.tools?.length" :steps="variant.tools" />
+          <div
+            v-if="waiting"
+            class="lcd-dots w-fit animate-pop rounded-lg px-2 py-1.5 text-lcd-ink shadow-[inset_0_1px_3px_oklch(0_0_0/0.18)]"
           >
-            <ChevronLeftIcon />
-          </Button>
-          <span class="min-w-8 text-center text-xs tabular-nums"
-            >{{ message.active + 1 }}/{{ message.variants.length }}</span
-          >
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-label="Next"
-            :disabled="busy || (message.active === message.variants.length - 1 && !last)"
-            @click="run(chats.swipe(conversation, message.id, 1))"
-          >
-            <ChevronRightIcon />
-          </Button>
+            <PixelPet mood="thinking" class="w-11" />
+          </div>
+          <Markdown v-if="variant.content" :value="variant.content" :streaming="streaming" />
+          <Bubble v-if="variant.error" variant="destructive">
+            <BubbleContent>{{ variant.error }}</BubbleContent>
+          </Bubble>
         </template>
-        <Tooltip>
-          <TooltipTrigger as-child>
-            <Button size="icon-xs" variant="ghost" aria-label="Copy" @click="copy(variant.content)">
-              <CheckIcon v-if="copied" />
-              <CopyIcon v-else />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Copy</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger as-child>
+
+        <MessageFooter
+          v-if="!editing && !streaming"
+          class="-ml-1.5 gap-0.5 text-muted-foreground opacity-0 transition-opacity duration-200 group-hover/message:opacity-100 focus-within:opacity-100"
+          :class="last && !isUser && 'opacity-100'"
+        >
+          <template v-if="message.variants.length > 1 || (last && !isUser)">
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label="Edit"
-              :disabled="busy"
-              @click="startEdit"
+              aria-label="Previous"
+              :disabled="message.active === 0 || busy"
+              @click="run(chats.swipe(conversation, message.id, -1))"
             >
-              <PencilIcon />
+              <ChevronLeftIcon />
             </Button>
-          </TooltipTrigger>
-          <TooltipContent>Edit</TooltipContent>
-        </Tooltip>
-        <template v-if="last && !isUser">
+            <span class="min-w-8 text-center text-xs tabular-nums"
+              >{{ message.active + 1 }}/{{ message.variants.length }}</span
+            >
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label="Next"
+              :disabled="busy || (message.active === message.variants.length - 1 && !last)"
+              @click="run(chats.swipe(conversation, message.id, 1))"
+            >
+              <ChevronRightIcon />
+            </Button>
+          </template>
           <Tooltip>
             <TooltipTrigger as-child>
               <Button
                 size="icon-xs"
                 variant="ghost"
-                aria-label="Regenerate"
+                aria-label="Copy"
+                @click="copy(variant.content)"
+              >
+                <CheckIcon v-if="copied" />
+                <CopyIcon v-else />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Copy</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label="Edit"
                 :disabled="busy"
-                @click="run(chats.regenerate(conversation, message.id))"
+                @click="startEdit"
               >
-                <RefreshCwIcon />
+                <PencilIcon />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Regenerate</TooltipContent>
+            <TooltipContent>Edit</TooltipContent>
           </Tooltip>
+          <template v-if="last && !isUser">
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="Regenerate"
+                  :disabled="busy"
+                  @click="run(chats.regenerate(conversation, message.id))"
+                >
+                  <RefreshCwIcon />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Regenerate</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="Continue"
+                  :disabled="busy || !variant.content"
+                  @click="run(chats.continueReply(conversation, message.id))"
+                >
+                  <FastForwardIcon />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Continue</TooltipContent>
+            </Tooltip>
+          </template>
           <Tooltip>
             <TooltipTrigger as-child>
               <Button
                 size="icon-xs"
                 variant="ghost"
-                aria-label="Continue"
-                :disabled="busy || !variant.content"
-                @click="run(chats.continueReply(conversation, message.id))"
+                aria-label="Delete"
+                :disabled="busy"
+                @click="run(chats.removeMessage(conversation, message.id))"
               >
-                <FastForwardIcon />
+                <Trash2Icon />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Continue</TooltipContent>
+            <TooltipContent>Delete</TooltipContent>
           </Tooltip>
-        </template>
-        <Tooltip>
-          <TooltipTrigger as-child>
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              aria-label="Delete"
-              :disabled="busy"
-              @click="run(chats.removeMessage(conversation, message.id))"
-            >
-              <Trash2Icon />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Delete</TooltipContent>
-        </Tooltip>
-      </MessageFooter>
-    </MessageContent>
-  </Message>
+        </MessageFooter>
+      </MessageContent>
+    </Message>
+  </ContextActions>
 </template>

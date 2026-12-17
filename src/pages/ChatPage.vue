@@ -2,7 +2,6 @@
 import { DownloadIcon, EllipsisIcon, GhostIcon } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { toast } from 'vue-sonner'
 
 import ChatMessage from '@/components/chat/ChatMessage.vue'
 import ChatSettings from '@/components/chat/ChatSettings.vue'
@@ -26,7 +25,7 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from '@/components/ui/message-scroller'
-import { safeFileName, saveFile } from '@/lib/files'
+import { exportConversation } from '@/lib/exports'
 import { reportError } from '@/lib/notify'
 import type { Attachment, Conversation, Message } from '@/lib/types'
 import { useCharacters } from '@/stores/characters'
@@ -85,15 +84,6 @@ function setWebSearch(value: boolean) {
   else draftWebSearch.value = value
 }
 
-async function exportChat() {
-  const c = conversation.value
-  if (!c) return
-  const data = await chats.exportChat(c)
-  if (await saveFile(`${safeFileName(c.title)}.json`, JSON.stringify(data, null, 2), 'json')) {
-    toast.success('Chat exported')
-  }
-}
-
 const pickerProvider = computed(
   () => conversation.value?.providerId ?? settings.defaultProvider?.id ?? null,
 )
@@ -124,7 +114,9 @@ const pickerModel = computed(
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem @select="exportChat().catch(reportError)">
+            <DropdownMenuItem
+              @select="conversation && exportConversation(conversation).catch(reportError)"
+            >
               <DownloadIcon /> Export
             </DropdownMenuItem>
           </DropdownMenuContent>

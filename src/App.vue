@@ -33,11 +33,19 @@ function interceptLinks(event: MouseEvent) {
   event.preventDefault()
   openExternal(href)
 }
+
+// Keeps the webview's Reload/Inspect menu away, but leaves it for text editing and selections.
+function suppressNativeMenu(event: MouseEvent) {
+  const target = event.target as HTMLElement | null
+  if (target?.closest('input, textarea, [contenteditable]')) return
+  if (window.getSelection()?.toString()) return
+  event.preventDefault()
+}
 </script>
 
 <template>
   <TooltipProvider :delay-duration="400">
-    <SidebarProvider @click.capture="interceptLinks">
+    <SidebarProvider @click.capture="interceptLinks" @contextmenu="suppressNativeMenu">
       <AppSidebar />
       <SidebarInset class="h-svh min-w-0 overflow-hidden md:h-[calc(100svh-1rem)]">
         <RouterView v-if="ready" />
