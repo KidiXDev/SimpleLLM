@@ -1,32 +1,35 @@
-use keyring::Entry;
+use keyring::{Entry, Error};
 use tauri_plugin_sql::{Migration, MigrationKind};
 
 const SERVICE: &str = "dev.simplellm.app";
 
-fn entry(name: &str) -> Result<Entry, String> {
-    Entry::new(SERVICE, name).map_err(|e| e.to_string())
+fn entry(name: &str) -> keyring::Result<Entry> {
+    Entry::new(SERVICE, name)
 }
 
 #[tauri::command]
 fn secret_set(name: String, value: String) -> Result<(), String> {
-    entry(&name)?
-        .set_password(&value)
-        .map_err(|e| e.to_string())
+    entry(&name)
+        .and_then(|entry| entry.set_password(&value))
+        .map_err(|e| match e {
+            Error::NoDefaultStore => "Keyring unavailable".into(),
+            _ => e.to_string(),
+        })
 }
 
 #[tauri::command]
 fn secret_get(name: String) -> Result<Option<String>, String> {
-    match entry(&name)?.get_password() {
+    match entry(&name).and_then(|entry| entry.get_password()) {
         Ok(v) => Ok(Some(v)),
-        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(Error::NoEntry | Error::NoDefaultStore) => Ok(None),
         Err(e) => Err(e.to_string()),
     }
 }
 
 #[tauri::command]
 fn secret_delete(name: String) -> Result<(), String> {
-    match entry(&name)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+    match entry(&name).and_then(|entry| entry.delete_credential()) {
+        Ok(()) | Err(Error::NoEntry | Error::NoDefaultStore) => Ok(()),
         Err(e) => Err(e.to_string()),
     }
 }
