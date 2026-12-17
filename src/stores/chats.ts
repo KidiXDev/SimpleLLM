@@ -5,6 +5,7 @@ import { execute, select } from '@/lib/db'
 import { errorText } from '@/lib/notify'
 import { completeChat, streamChat } from '@/lib/openai'
 import { buildMessages, greetings, type PromptContext } from '@/lib/prompt'
+import { cleanTitle, titlePrompt } from '@/lib/title'
 import { runTool, webSearchTool } from '@/lib/tools'
 import {
   activeVariant,
@@ -269,18 +270,10 @@ export const useChats = defineStore('chats', () => {
     try {
       const title = await completeChat(await settings.endpoint(c.providerId), {
         model: c.model,
-        max_tokens: 24,
-        messages: [
-          {
-            role: 'system',
-            content:
-              'Write a 3-6 word title for this conversation. Reply with the title only, no quotes.',
-          },
-          { role: 'user', content: activeVariant(first).content.slice(0, 2000) },
-          { role: 'assistant', content: activeVariant(reply).content.slice(0, 2000) },
-        ],
+        max_tokens: 48,
+        messages: titlePrompt(activeVariant(first).content, activeVariant(reply).content),
       })
-      const clean = title.replace(/^["'\s]+|["'\s.]+$/g, '').slice(0, 80)
+      const clean = cleanTitle(title)
       if (clean) await update(c, { title: clean })
     } catch (e) {
       console.warn('Title generation failed', e)
