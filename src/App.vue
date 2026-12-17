@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 
 import AppSidebar from '@/components/AppSidebar.vue'
+import CommandPalette from '@/components/CommandPalette.vue'
 import TitleBar from '@/components/TitleBar.vue'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { Toaster } from '@/components/ui/sonner'
@@ -59,6 +60,7 @@ function suppressNativeMenu(event: MouseEvent) {
         <RouterView v-if="ready" />
       </SidebarInset>
     </SidebarProvider>
+    <CommandPalette v-if="ready" />
     <Toaster rich-colors />
   </TooltipProvider>
 </template>
