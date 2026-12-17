@@ -13,7 +13,8 @@ function matches(entry: LoreEntry, keys: string[] | undefined, text: string): bo
 /** Lorebook entries triggered by the most recent messages, in insertion order, within the budget. */
 export function activeEntries(book: CharacterBook | undefined, recent: string[]): string[] {
   if (!book) return []
-  const text = recent.slice(-(book.scan_depth ?? DEFAULT_SCAN_DEPTH)).join('\n')
+  const depth = book.scan_depth ?? DEFAULT_SCAN_DEPTH
+  const text = recent.slice(Math.max(0, recent.length - depth)).join('\n')
   const hits = book.entries
     .filter(
       (e) =>

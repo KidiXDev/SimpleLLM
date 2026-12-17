@@ -88,8 +88,11 @@ export const base64ToUtf8 = (b64: string) =>
   new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)))
 
 export function bytesToBase64(bytes: Uint8Array): string {
+  const chunkSize = 32 * 1024
   let binary = ''
-  for (const b of bytes) binary += String.fromCharCode(b)
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize))
+  }
   return btoa(binary)
 }
 

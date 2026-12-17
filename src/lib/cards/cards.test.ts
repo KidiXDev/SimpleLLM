@@ -5,7 +5,7 @@ import { normalizeCard } from './card'
 import { cardToPng, parseCardFile } from './io'
 import { activeEntries } from './lorebook'
 import { applyMacros } from './macros'
-import { readTextChunks, utf8ToBase64, writeTextChunks } from './png'
+import { bytesToBase64, readTextChunks, utf8ToBase64, writeTextChunks } from './png'
 
 const PNG_1PX = Uint8Array.from(
   atob(
@@ -110,6 +110,12 @@ describe('card files', () => {
     expect(parseCardFile('g.json', strToU8('{"name":"Gus"}')).card.data.name).toBe('Gus')
     expect(() => parseCardFile('a.txt', strToU8('x'))).toThrow()
   })
+
+  it('encodes bytes across chunk boundaries', () => {
+    const bytes = Uint8Array.from({ length: 65_537 }, (_, i) => i % 256)
+    const decoded = Uint8Array.from(atob(bytesToBase64(bytes)), (byte) => byte.charCodeAt(0))
+    expect(decoded).toEqual(bytes)
+  })
 })
 
 describe('macros', () => {
@@ -121,6 +127,16 @@ describe('macros', () => {
         original: 'O',
       }),
     ).toBe('A meets B; A/B O')
+  })
+
+  it('preserves literal dollar sequences in macro values', () => {
+    expect(
+      applyMacros('{{char}} meets {{user}} {{original}}', {
+        char: 'Ca$$idy',
+        user: 'A$&',
+        original: 'B$$',
+      }),
+    ).toBe('Ca$$idy meets A$& B$$')
   })
 })
 
@@ -134,6 +150,15 @@ const entry = (content: string, extra: object = {}) => ({
 })
 
 describe('activeEntries', () => {
+  it('uses only always-on entries at scan depth zero', () => {
+    const book = {
+      scan_depth: 0,
+      extensions: {},
+      entries: [entry('keyword'), entry('always', { constant: true })],
+    }
+    expect(activeEntries(book, ['dragon'])).toEqual(['always'])
+  })
+
   it('activates by keyword, constant and secondary keys within scan depth', () => {
     const book = {
       scan_depth: 2,
