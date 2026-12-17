@@ -6,6 +6,9 @@ Local-first desktop client for OpenAI-compatible LLM APIs. Tauri 2 + Vue 3 + sha
 - Web search through Firecrawl via tool calling
 - Roleplay with character cards: V1, V2, V3 (PNG, JSON, CHARX), lorebooks, personas
 - Private chats that are never written to disk
+- Context limit that drops the oldest messages to fit, and token usage per reply
+- Pinned chats, search across message text, command palette (Ctrl+K)
+- Chat import (SimpleLLM JSON or SillyTavern JSONL), zip backup and restore
 - Data in local SQLite; API keys in the OS keychain
 
 ## Develop
