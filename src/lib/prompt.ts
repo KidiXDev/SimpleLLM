@@ -70,21 +70,46 @@ function roleplaySystem(ctx: PromptContext, card: CardData, history: Message[]):
   return applyMacros(sections.filter(Boolean).join('\n\n'), names)
 }
 
-/** Builds the request messages for `history`; `pending` is the assistant variant being generated. */
+const CHARS_PER_TOKEN = 4
+const IMAGE_TOKENS = 1000
+const MESSAGE_OVERHEAD_TOKENS = 4
+
+function estimateTokens(messages: ApiMessage[]): number {
+  let chars = 0
+  let tokens = 0
+  for (const m of messages) {
+    tokens += MESSAGE_OVERHEAD_TOKENS
+    if (typeof m.content === 'string') chars += m.content.length
+    else if (m.content) {
+      for (const part of m.content) {
+        if (part.type === 'text') chars += part.text.length
+        else tokens += IMAGE_TOKENS
+      }
+    }
+    if (m.role === 'assistant') {
+      for (const call of m.tool_calls ?? []) chars += call.function.arguments.length
+    }
+  }
+  return tokens + Math.ceil(chars / CHARS_PER_TOKEN)
+}
+
+const expandMessage = (m: Message): ApiMessage[] =>
+  m.role === 'user' ? [{ role: 'user', content: userContent(m) }] : expandVariant(activeVariant(m))
+
+/** Builds the request messages for `history`; `pending` is the assistant variant being generated.
+ *  The oldest history is dropped until the estimate fits `budget` tokens; the newest message is always kept. */
 export function buildMessages(
   ctx: PromptContext,
   history: Message[],
   pending?: Variant,
+  budget = Infinity,
 ): ApiMessage[] {
   const card = ctx.conversation.mode === 'roleplay' ? ctx.character : undefined
   const system = card ? roleplaySystem(ctx, card, history) : ctx.conversation.systemPrompt
-  const out: ApiMessage[] = system ? [{ role: 'system', content: system }] : []
-  for (const m of history) {
-    if (m.role === 'user') out.push({ role: 'user', content: userContent(m) })
-    else out.push(...expandVariant(activeVariant(m)))
-  }
+  const head: ApiMessage[] = system ? [{ role: 'system', content: system }] : []
+  const tail: ApiMessage[] = []
   if (card?.post_history_instructions) {
-    out.push({
+    tail.push({
       role: 'system',
       content: applyMacros(card.post_history_instructions, {
         char: card.name,
@@ -92,8 +117,16 @@ export function buildMessages(
       }),
     })
   }
-  if (pending) out.push(...expandVariant(pending))
-  return out
+  if (pending) tail.push(...expandVariant(pending))
+  let used = estimateTokens(head) + estimateTokens(tail)
+  const kept: ApiMessage[][] = []
+  for (const m of history.toReversed()) {
+    const chunk = expandMessage(m)
+    used += estimateTokens(chunk)
+    if (used > budget && kept.length) break
+    kept.unshift(chunk)
+  }
+  return [...head, ...kept.flat(), ...tail]
 }
 
 export function greetings(card: CardData, persona: Persona | undefined): string[] {

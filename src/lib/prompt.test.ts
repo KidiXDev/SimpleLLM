@@ -94,6 +94,19 @@ describe('buildMessages', () => {
     expect(out.at(-1)).toEqual({ role: 'system', content: 'Stay as Kai' })
   })
 
+  it('drops the oldest history to fit the budget but keeps the newest message', () => {
+    const long = 'x'.repeat(400)
+    const history = [msg('user', `a${long}`), msg('assistant', `b${long}`), msg('user', 'c')]
+    const ctx = { conversation: conversation({ systemPrompt: 'sys' }) }
+    expect(buildMessages(ctx, history, undefined, 120).map((m) => m.content)).toEqual([
+      'sys',
+      `b${long}`,
+      'c',
+    ])
+    expect(buildMessages(ctx, history, undefined, 1).map((m) => m.content)).toEqual(['sys', 'c'])
+    expect(buildMessages(ctx, history)).toHaveLength(4)
+  })
+
   it('lists greetings with macros applied', () => {
     const card = normalizeCard({
       name: 'Kai',

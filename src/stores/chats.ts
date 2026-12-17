@@ -21,6 +21,7 @@ import { useCharacters } from './characters'
 import { useSettings } from './settings'
 
 const MAX_TOOL_ROUNDS = 3
+const DEFAULT_REPLY_TOKENS = 1024
 const NEW_TITLE = 'New chat'
 
 interface ConversationRow {
@@ -223,11 +224,12 @@ export const useChats = defineStore('chats', () => {
       const ctx = promptContext(c)
       const search = c.webSearch ? await settings.webSearchConfig() : null
       const toolRounds = search ? MAX_TOOL_ROUNDS : 0
+      const budget = settings.prefs.contextTokens - (c.params.max_tokens ?? DEFAULT_REPLY_TOKENS)
       for (let round = 0; round <= toolRounds; round++) {
         const tools = round < toolRounds ? { tools: [webSearchTool] } : {}
         const body = {
           model: c.model,
-          messages: buildMessages(ctx, history, variant),
+          messages: buildMessages(ctx, history, variant, budget),
           ...c.params,
           ...tools,
         }

@@ -31,6 +31,7 @@ export interface Prefs {
   firecrawlUrl: string
   mascot: Mascot
   chatWidth: ChatWidth
+  contextTokens: number
 }
 
 const DEFAULT_PREFS: Prefs = {
@@ -40,6 +41,7 @@ const DEFAULT_PREFS: Prefs = {
   firecrawlUrl: 'https://api.firecrawl.dev',
   mascot: 'mochi',
   chatWidth: 'medium',
+  contextTokens: 32_768,
 }
 
 const FIRECRAWL_KEY = 'firecrawl'
