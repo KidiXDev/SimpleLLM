@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { PencilIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from '@lucide/vue'
+import { CheckIcon, PencilIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from '@lucide/vue'
 import { ref } from 'vue'
 import { toast } from 'vue-sonner'
 
+import PageHeader from '@/components/PageHeader.vue'
+import MochiPet from '@/components/pet/MochiPet.vue'
+import PixelPet from '@/components/pet/PixelPet.vue'
 import ProviderDialog from '@/components/settings/ProviderDialog.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -16,14 +19,18 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { SidebarTrigger } from '@/components/ui/sidebar'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { reportError } from '@/lib/notify'
 import { newId, type Persona, type Provider } from '@/lib/types'
-import { useSettings } from '@/stores/settings'
+import { useSettings, type Mascot } from '@/stores/settings'
 
 const settings = useSettings()
+
+const MASCOTS: { value: Mascot; label: string }[] = [
+  { value: 'mochi', label: 'Mochi' },
+  { value: 'pixel', label: 'Pip' },
+]
 
 const dialogOpen = ref(false)
 const editing = ref<Provider>()
@@ -57,26 +64,26 @@ const savePersona = (p: Persona) => settings.savePersona(p).catch(reportError)
 </script>
 
 <template>
-  <div class="flex h-svh min-w-0 flex-col">
-    <header class="flex h-12 shrink-0 items-center gap-2 border-b px-2">
-      <SidebarTrigger />
-      <h1 class="font-medium">Settings</h1>
-    </header>
+  <div class="flex h-full min-w-0 flex-col">
+    <PageHeader><h1 class="font-semibold">Settings</h1></PageHeader>
     <div class="flex-1 overflow-y-auto">
-      <Tabs default-value="providers" class="mx-auto w-full max-w-3xl gap-6 p-6">
+      <Tabs default-value="providers" class="mx-auto w-full max-w-3xl gap-6 px-6 pt-2 pb-10">
         <TabsList>
           <TabsTrigger value="providers">Providers</TabsTrigger>
           <TabsTrigger value="search">Web search</TabsTrigger>
           <TabsTrigger value="personas">Personas</TabsTrigger>
           <TabsTrigger value="presets">Presets</TabsTrigger>
+          <TabsTrigger value="appearance">Appearance</TabsTrigger>
         </TabsList>
 
         <TabsContent value="providers" class="flex flex-col gap-4">
           <div class="flex items-center justify-between">
             <p class="text-sm text-muted-foreground">OpenAI-compatible APIs</p>
-            <Button size="sm" @click="openProvider()"><PlusIcon /> Add provider</Button>
+            <Button size="sm" class="press rounded-lg" @click="openProvider()"
+              ><PlusIcon /> Add provider</Button
+            >
           </div>
-          <Card v-for="p in settings.providers" :key="p.id">
+          <Card v-for="p in settings.providers" :key="p.id" class="animate-rise">
             <CardHeader class="flex flex-row items-start justify-between gap-4">
               <div class="flex min-w-0 flex-col gap-1">
                 <CardTitle class="flex items-center gap-2">
@@ -251,6 +258,37 @@ const savePersona = (p: Persona) => settings.savePersona(p).catch(reportError)
             >
               <Trash2Icon />
             </Button>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="appearance" class="flex flex-col gap-3">
+          <h2 class="text-sm font-medium">Mascot</h2>
+          <div role="radiogroup" aria-label="Mascot" class="grid grid-cols-2 gap-4">
+            <button
+              v-for="m in MASCOTS"
+              :key="m.value"
+              type="button"
+              role="radio"
+              :aria-checked="settings.prefs.mascot === m.value"
+              class="group flex flex-col items-center gap-3 rounded-2xl border bg-card p-5 transition-[border-color,box-shadow,transform] duration-300 ease-out-expo hover:-translate-y-0.5 aria-checked:border-primary aria-checked:shadow-(--lift)"
+              @click="settings.savePrefs({ mascot: m.value }).catch(reportError)"
+            >
+              <div class="grid h-32 w-full place-items-center rounded-xl bg-muted">
+                <div
+                  v-if="m.value === 'pixel'"
+                  class="lcd-dots rounded-xl p-3 text-lcd-ink shadow-[inset_0_2px_6px_oklch(0_0_0/0.22)]"
+                >
+                  <PixelPet class="w-[88px]" />
+                </div>
+                <MochiPet v-else class="w-28" />
+              </div>
+              <span class="flex w-full items-center justify-between text-sm font-medium">
+                {{ m.label }}
+                <CheckIcon
+                  class="size-4 text-primary opacity-0 transition-opacity group-aria-checked:opacity-100"
+                />
+              </span>
+            </button>
           </div>
         </TabsContent>
       </Tabs>

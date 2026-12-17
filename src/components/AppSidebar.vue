@@ -7,6 +7,7 @@ import {
   MonitorIcon,
   MoonIcon,
   PencilIcon,
+  SearchIcon,
   SettingsIcon,
   SquarePenIcon,
   SunIcon,
@@ -55,6 +56,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from '@/components/ui/sidebar'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { reportError } from '@/lib/notify'
 import type { Conversation } from '@/lib/types'
 import { useChats } from '@/stores/chats'
@@ -69,10 +71,24 @@ const renaming = ref<Conversation>()
 const renameTo = ref('')
 const deleting = ref<Conversation>()
 
-const visible = computed(() => {
+const DAY = 86_400_000
+
+const groups = computed(() => {
   const q = query.value.trim().toLowerCase()
-  if (!q) return chats.sorted
-  return chats.sorted.filter((c) => !c.private && c.title.toLowerCase().includes(q))
+  const list = q
+    ? chats.sorted.filter((c) => !c.private && c.title.toLowerCase().includes(q))
+    : chats.sorted
+  const today = new Date().setHours(0, 0, 0, 0)
+  const buckets = [
+    { label: 'Today', items: [] as Conversation[] },
+    { label: 'Yesterday', items: [] as Conversation[] },
+    { label: 'Earlier', items: [] as Conversation[] },
+  ]
+  for (const c of list) {
+    const bucket = c.updatedAt >= today ? 0 : c.updatedAt >= today - DAY ? 1 : 2
+    buckets[bucket]?.items.push(c)
+  }
+  return buckets.filter((b) => b.items.length)
 })
 
 function startPrivate() {
@@ -108,35 +124,47 @@ const THEMES = [
 </script>
 
 <template>
-  <Sidebar>
-    <SidebarHeader>
-      <div class="flex items-center justify-between px-2 pt-1">
-        <span class="font-semibold tracking-tight">SimpleLLM</span>
-        <Button size="icon-sm" variant="ghost" aria-label="Private chat" @click="startPrivate">
-          <GhostIcon />
-        </Button>
+  <Sidebar variant="inset">
+    <SidebarHeader class="gap-3 px-3 pt-3">
+      <div class="flex h-8 items-center justify-between pl-1">
+        <span class="text-[0.9375rem] font-bold tracking-tight">SimpleLLM</span>
+        <Tooltip>
+          <TooltipTrigger as-child>
+            <Button size="icon-sm" variant="ghost" aria-label="Private chat" @click="startPrivate">
+              <GhostIcon />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="right">Private chat</TooltipContent>
+        </Tooltip>
       </div>
+      <Button as-child class="press h-10 w-full justify-start gap-2 rounded-xl px-3">
+        <RouterLink to="/"><SquarePenIcon /> New chat</RouterLink>
+      </Button>
       <SidebarMenu>
-        <SidebarMenuItem>
-          <SidebarMenuButton as-child :is-active="route.path === '/'">
-            <RouterLink to="/"><SquarePenIcon /> New chat</RouterLink>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
         <SidebarMenuItem>
           <SidebarMenuButton as-child :is-active="route.path.startsWith('/characters')">
             <RouterLink to="/characters"><UsersIcon /> Characters</RouterLink>
           </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>
-      <SidebarInput v-model="query" placeholder="Search chats" />
+      <div class="relative">
+        <SearchIcon
+          class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 opacity-50"
+        />
+        <SidebarInput v-model="query" class="h-9 rounded-lg pl-8" placeholder="Search chats" />
+      </div>
     </SidebarHeader>
 
-    <SidebarContent>
-      <SidebarGroup>
-        <SidebarGroupLabel>Chats</SidebarGroupLabel>
+    <SidebarContent class="px-1">
+      <SidebarGroup v-for="group in groups" :key="group.label">
+        <SidebarGroupLabel>{{ group.label }}</SidebarGroupLabel>
         <SidebarGroupContent>
-          <SidebarMenu>
-            <SidebarMenuItem v-for="c in visible" :key="c.id">
+          <TransitionGroup
+            tag="ul"
+            name="list"
+            class="relative flex w-full min-w-0 flex-col gap-0.5"
+          >
+            <SidebarMenuItem v-for="c in group.items" :key="c.id">
               <SidebarMenuButton as-child :is-active="route.params['id'] === c.id">
                 <RouterLink :to="`/c/${c.id}`">
                   <GhostIcon v-if="c.private" />
@@ -161,30 +189,36 @@ const THEMES = [
                 </DropdownMenuContent>
               </DropdownMenu>
             </SidebarMenuItem>
-          </SidebarMenu>
+          </TransitionGroup>
         </SidebarGroupContent>
       </SidebarGroup>
     </SidebarContent>
 
-    <SidebarFooter>
-      <SidebarMenu>
+    <SidebarFooter class="flex-row items-center gap-2 px-3 pb-3">
+      <SidebarMenu class="flex-1">
         <SidebarMenuItem>
           <SidebarMenuButton as-child :is-active="route.path === '/settings'">
             <RouterLink to="/settings"><SettingsIcon /> Settings</RouterLink>
           </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>
-      <div class="flex gap-1 px-2">
-        <Button
+      <div
+        class="flex gap-0.5 rounded-lg bg-sidebar-accent p-0.5"
+        role="radiogroup"
+        aria-label="Theme"
+      >
+        <button
           v-for="t in THEMES"
           :key="t.value"
-          size="icon-sm"
-          :variant="theme === t.value ? 'secondary' : 'ghost'"
+          type="button"
+          role="radio"
+          :aria-checked="theme === t.value"
           :aria-label="t.label"
+          class="grid size-7 place-items-center rounded-md text-sidebar-foreground/60 transition-colors hover:text-sidebar-foreground aria-checked:bg-sidebar aria-checked:text-sidebar-foreground aria-checked:shadow-sm [&_svg]:size-3.5"
           @click="theme = t.value"
         >
           <component :is="t.icon" />
-        </Button>
+        </button>
       </div>
     </SidebarFooter>
   </Sidebar>

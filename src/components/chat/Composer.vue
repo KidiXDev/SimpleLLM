@@ -18,6 +18,7 @@ import {
   InputGroupTextarea,
 } from '@/components/ui/input-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { usePet } from '@/composables/usePet'
 import { readAsDataUrl } from '@/lib/files'
 import type { Attachment } from '@/lib/types'
 
@@ -30,6 +31,7 @@ const props = defineProps<{
 const webSearch = defineModel<boolean>('webSearch', { default: false })
 const emit = defineEmits<{ send: [text: string, attachments: Attachment[]]; stop: [] }>()
 
+const { noteTyping } = usePet()
 const text = ref('')
 const attachments = ref<Attachment[]>([])
 
@@ -59,8 +61,8 @@ function onKeydown(event: KeyboardEvent) {
 
 <template>
   <InputGroup
-    class="bg-background shadow-sm"
-    :class="props.private && 'border-dashed border-violet-500/60'"
+    class="rounded-2xl border-primary/40 bg-card shadow-(--lift) has-disabled:bg-card has-disabled:opacity-100 dark:bg-card dark:has-disabled:bg-card"
+    :class="props.private && 'border-dashed border-foreground/35'"
   >
     <InputGroupAddon v-if="attachments.length" align="block-start" class="flex-wrap gap-2">
       <AttachmentItem v-for="(file, i) in attachments" :key="i" size="sm">
@@ -77,11 +79,12 @@ function onKeydown(event: KeyboardEvent) {
     </InputGroupAddon>
     <InputGroupTextarea
       v-model="text"
-      class="max-h-60 min-h-16 p-3"
+      class="max-h-60 min-h-14 px-4 pt-3.5 pb-1 text-[0.9375rem]"
       :placeholder="placeholder ?? 'Message'"
       @keydown="onKeydown"
+      @input="noteTyping"
     />
-    <InputGroupAddon align="block-end" class="gap-1">
+    <InputGroupAddon align="block-end" class="gap-1 px-2.5 pb-2.5">
       <Tooltip>
         <TooltipTrigger as-child>
           <InputGroupButton
@@ -99,7 +102,8 @@ function onKeydown(event: KeyboardEvent) {
         <TooltipTrigger as-child>
           <InputGroupButton
             size="sm"
-            :variant="webSearch ? 'secondary' : 'ghost'"
+            variant="ghost"
+            class="rounded-full aria-pressed:bg-primary/20 aria-pressed:text-foreground"
             :disabled="!canSearch"
             :aria-pressed="webSearch"
             @click="webSearch = !webSearch"
@@ -113,7 +117,7 @@ function onKeydown(event: KeyboardEvent) {
       </Tooltip>
       <InputGroupButton
         v-if="running"
-        class="ml-auto rounded-full"
+        class="press ml-auto size-11 rounded-full"
         size="icon-sm"
         variant="default"
         aria-label="Stop"
@@ -123,14 +127,14 @@ function onKeydown(event: KeyboardEvent) {
       </InputGroupButton>
       <InputGroupButton
         v-else
-        class="ml-auto rounded-full"
+        class="press ml-auto size-11 rounded-full disabled:opacity-45"
         size="icon-sm"
         variant="default"
         aria-label="Send"
         :disabled="!text.trim() && !attachments.length"
         @click="submit"
       >
-        <ArrowUpIcon />
+        <ArrowUpIcon class="size-5" />
       </InputGroupButton>
     </InputGroupAddon>
   </InputGroup>

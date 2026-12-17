@@ -8,6 +8,8 @@ import ChatMessage from '@/components/chat/ChatMessage.vue'
 import ChatSettings from '@/components/chat/ChatSettings.vue'
 import Composer from '@/components/chat/Composer.vue'
 import ModelPicker from '@/components/chat/ModelPicker.vue'
+import PageHeader from '@/components/PageHeader.vue'
+import Mascot from '@/components/pet/Mascot.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -24,7 +26,6 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from '@/components/ui/message-scroller'
-import { SidebarTrigger } from '@/components/ui/sidebar'
 import { safeFileName, saveFile } from '@/lib/files'
 import { reportError } from '@/lib/notify'
 import type { Attachment, Conversation, Message } from '@/lib/types'
@@ -56,6 +57,12 @@ watch(
 const character = computed(() => characters.byId(conversation.value?.characterId ?? null))
 const running = computed(() => (props.id ? chats.isRunning(props.id) : false))
 const noProvider = computed(() => settings.providers.length === 0)
+const greeting = computed(() => {
+  if (noProvider.value) return ''
+  if (conversation.value?.private) return 'Private chat'
+  if (character.value) return `Chat with ${character.value.card.data.name}`
+  return 'What can I help with?'
+})
 
 async function send(text: string, attachments: Attachment[]) {
   let c: Conversation | undefined = conversation.value
@@ -102,11 +109,10 @@ const pickerModel = computed(
 </script>
 
 <template>
-  <div class="flex h-svh min-w-0 flex-col">
-    <header class="flex h-12 shrink-0 items-center gap-1 border-b px-2">
-      <SidebarTrigger />
+  <div class="flex h-full min-w-0 flex-col">
+    <PageHeader>
       <ModelPicker :provider-id="pickerProvider" :model="pickerModel" @change="setModel" />
-      <Badge v-if="conversation?.private" variant="secondary" class="gap-1">
+      <Badge v-if="conversation?.private" variant="secondary" class="animate-pop gap-1">
         <GhostIcon /> Private
       </Badge>
       <div class="ml-auto flex items-center gap-1">
@@ -124,45 +130,69 @@ const pickerModel = computed(
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-    </header>
+    </PageHeader>
 
-    <MessageScrollerProvider v-if="conversation && messages.length" auto-scroll>
-      <MessageScroller class="flex-1">
+    <MessageScrollerProvider
+      v-if="conversation && messages.length"
+      :key="conversation.id"
+      auto-scroll
+    >
+      <MessageScroller class="min-h-0 flex-1">
         <MessageScrollerViewport>
-          <MessageScrollerContent class="mx-auto w-full max-w-3xl px-4 py-6">
-            <MessageScrollerItem
-              v-for="(m, i) in messages"
-              :key="m.id"
-              :message-id="m.id"
-              :scroll-anchor="m.role === 'user'"
-            >
-              <ChatMessage
-                :conversation="conversation"
-                :message="m"
-                :last="i === messages.length - 1"
-                :streaming="running && i === messages.length - 1"
-                :name="character?.card.data.name"
-                :avatar="conversation.mode === 'roleplay' ? (character?.avatar ?? null) : undefined"
-              />
-            </MessageScrollerItem>
+          <MessageScrollerContent
+            class="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 pt-4 pb-8"
+          >
+            <TransitionGroup name="msg">
+              <MessageScrollerItem
+                v-for="(m, i) in messages"
+                :key="m.id"
+                :message-id="m.id"
+                :scroll-anchor="m.role === 'user'"
+              >
+                <ChatMessage
+                  :conversation="conversation"
+                  :message="m"
+                  :last="i === messages.length - 1"
+                  :streaming="running && i === messages.length - 1"
+                  :name="character?.card.data.name"
+                  :avatar="
+                    conversation.mode === 'roleplay' ? (character?.avatar ?? null) : undefined
+                  "
+                />
+              </MessageScrollerItem>
+            </TransitionGroup>
           </MessageScrollerContent>
         </MessageScrollerViewport>
         <MessageScrollerButton />
       </MessageScroller>
     </MessageScrollerProvider>
 
-    <div v-else class="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-center">
-      <GhostIcon v-if="conversation?.private" class="size-10 text-muted-foreground" />
-      <h1 class="text-2xl font-semibold tracking-tight">
-        {{ conversation?.private ? 'Private chat' : 'What can I help with?' }}
-      </h1>
-      <p v-if="conversation?.private" class="text-sm text-muted-foreground">Not saved to disk.</p>
-      <Button v-if="noProvider" class="mt-2" as-child>
-        <RouterLink to="/settings">Add a provider</RouterLink>
-      </Button>
+    <div
+      v-else
+      class="flex min-h-0 flex-1 flex-col items-center justify-center gap-6 overflow-y-auto px-6 pb-6 text-center"
+    >
+      <Mascot place="stage" class="animate-pop" />
+      <div class="flex animate-rise flex-col items-center gap-2 [animation-delay:80ms]">
+        <h1 v-if="greeting" class="text-2xl font-semibold tracking-tight text-balance">
+          {{ greeting }}
+        </h1>
+        <p v-if="conversation?.private" class="text-sm text-muted-foreground">Not saved to disk.</p>
+        <Button v-if="noProvider" class="press h-10 rounded-xl px-5" as-child>
+          <RouterLink to="/settings">Add a provider</RouterLink>
+        </Button>
+      </div>
     </div>
 
-    <div class="mx-auto w-full max-w-3xl shrink-0 px-4 pb-4">
+    <div class="relative mx-auto w-full max-w-3xl shrink-0 px-6 pb-5">
+      <Transition name="perch">
+        <div
+          v-if="conversation && messages.length"
+          class="absolute right-14 bottom-full z-10"
+          :class="settings.prefs.mascot === 'pixel' ? 'translate-y-2' : 'translate-y-1.5'"
+        >
+          <Mascot place="perch" />
+        </div>
+      </Transition>
       <Composer
         :running="running"
         :can-search="settings.hasFirecrawlKey"

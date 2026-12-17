@@ -12,6 +12,7 @@ import {
 import { useClipboard } from '@vueuse/core'
 import { computed, ref } from 'vue'
 
+import PixelPet from '@/components/pet/PixelPet.vue'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Bubble, BubbleContent } from '@/components/ui/bubble'
 import { Button } from '@/components/ui/button'
@@ -22,7 +23,6 @@ import {
   MessageFooter,
   MessageHeader,
 } from '@/components/ui/message'
-import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { activeVariant, type Conversation, type Message as ChatMessage } from '@/lib/types'
@@ -103,7 +103,10 @@ const run = (action: Promise<unknown>) => {
       </div>
 
       <Bubble v-else-if="isUser" align="end" variant="muted">
-        <BubbleContent class="whitespace-pre-wrap">{{ variant.content }}</BubbleContent>
+        <BubbleContent
+          class="rounded-2xl rounded-br-md bg-secondary px-4 py-2.5 text-[0.9375rem] leading-relaxed whitespace-pre-wrap text-secondary-foreground"
+          >{{ variant.content }}</BubbleContent
+        >
       </Bubble>
 
       <template v-else>
@@ -113,7 +116,12 @@ const run = (action: Promise<unknown>) => {
           :running="streaming && !variant.content"
         />
         <ToolSteps v-if="variant.tools?.length" :steps="variant.tools" />
-        <Spinner v-if="waiting" class="text-muted-foreground" />
+        <div
+          v-if="waiting"
+          class="lcd-dots w-fit animate-pop rounded-lg px-2 py-1.5 text-lcd-ink shadow-[inset_0_1px_3px_oklch(0_0_0/0.18)]"
+        >
+          <PixelPet mood="thinking" class="w-11" />
+        </div>
         <Markdown v-if="variant.content" :value="variant.content" :streaming="streaming" />
         <Bubble v-if="variant.error" variant="destructive">
           <BubbleContent>{{ variant.error }}</BubbleContent>
@@ -122,7 +130,7 @@ const run = (action: Promise<unknown>) => {
 
       <MessageFooter
         v-if="!editing && !streaming"
-        class="gap-0.5 opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100"
+        class="-ml-1.5 gap-0.5 text-muted-foreground opacity-0 transition-opacity duration-200 group-hover/message:opacity-100 focus-within:opacity-100"
         :class="last && !isUser && 'opacity-100'"
       >
         <template v-if="message.variants.length > 1 || (last && !isUser)">
@@ -135,7 +143,9 @@ const run = (action: Promise<unknown>) => {
           >
             <ChevronLeftIcon />
           </Button>
-          <span class="tabular-nums">{{ message.active + 1 }}/{{ message.variants.length }}</span>
+          <span class="min-w-8 text-center text-xs tabular-nums"
+            >{{ message.active + 1 }}/{{ message.variants.length }}</span
+          >
           <Button
             size="icon-xs"
             variant="ghost"

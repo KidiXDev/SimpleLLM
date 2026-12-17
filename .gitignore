@@ -31,3 +31,6 @@ dist-ssr
 # Tauri
 src-tauri/target
 src-tauri/gen/schemas
+
+.impeccable/review/
+.impeccable/questions/

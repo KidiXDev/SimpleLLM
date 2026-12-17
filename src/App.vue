@@ -39,7 +39,7 @@ function interceptLinks(event: MouseEvent) {
   <TooltipProvider :delay-duration="400">
     <SidebarProvider @click.capture="interceptLinks">
       <AppSidebar />
-      <SidebarInset class="min-w-0">
+      <SidebarInset class="h-svh min-w-0 overflow-hidden md:h-[calc(100svh-1rem)]">
         <RouterView v-if="ready" />
       </SidebarInset>
     </SidebarProvider>

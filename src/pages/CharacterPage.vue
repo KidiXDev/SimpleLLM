@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  ChevronRightIcon,
   DownloadIcon,
   ImageIcon,
   MessageSquarePlusIcon,
@@ -12,6 +13,7 @@ import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
+import PageHeader from '@/components/PageHeader.vue'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,7 +33,6 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { SidebarTrigger } from '@/components/ui/sidebar'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
@@ -138,10 +139,13 @@ async function remove() {
 </script>
 
 <template>
-  <div v-if="card" class="flex h-svh min-w-0 flex-col">
-    <header class="flex h-12 shrink-0 items-center gap-2 border-b px-2">
-      <SidebarTrigger />
-      <h1 class="truncate font-medium">{{ card.data.name }}</h1>
+  <div v-if="card" class="flex h-full min-w-0 flex-col">
+    <PageHeader>
+      <RouterLink to="/characters" class="text-sm text-muted-foreground hover:text-foreground">
+        Characters
+      </RouterLink>
+      <ChevronRightIcon class="size-3.5 text-muted-foreground" />
+      <h1 class="truncate font-semibold">{{ card.data.name || 'Untitled' }}</h1>
       <div class="ml-auto flex items-center gap-1">
         <AlertDialog>
           <AlertDialogTrigger as-child>
@@ -172,31 +176,40 @@ async function remove() {
             >
           </DropdownMenuContent>
         </DropdownMenu>
-        <Button size="sm" variant="outline" @click="startChat().catch(reportError)">
+        <Button
+          size="sm"
+          variant="outline"
+          class="rounded-lg"
+          @click="startChat().catch(reportError)"
+        >
           <MessageSquarePlusIcon /> Chat
         </Button>
-        <Button size="sm" @click="save().catch(reportError)">Save</Button>
+        <Button size="sm" class="press rounded-lg" @click="save().catch(reportError)">Save</Button>
       </div>
-    </header>
+    </PageHeader>
 
     <div class="flex-1 overflow-y-auto">
-      <div class="mx-auto flex w-full max-w-4xl flex-col gap-6 p-6 md:flex-row">
-        <div class="flex shrink-0 flex-col gap-3 md:w-48">
+      <div class="mx-auto flex w-full max-w-4xl flex-col gap-8 px-6 pt-2 pb-10 md:flex-row">
+        <div class="flex shrink-0 flex-col gap-2 md:sticky md:top-2 md:w-52 md:self-start">
           <button
             type="button"
-            class="group relative aspect-2/3 w-full overflow-hidden rounded-xl border bg-muted"
+            class="group relative aspect-2/3 w-full overflow-hidden rounded-2xl bg-muted shadow-(--lift) transition-transform duration-300 ease-out-expo hover:-translate-y-1"
             aria-label="Change image"
             @click="pickAvatar()"
           >
             <img v-if="avatar" :src="avatar" :alt="card.data.name" class="size-full object-cover" />
             <ImageIcon v-else class="absolute inset-0 m-auto size-8 text-muted-foreground" />
+            <span
+              class="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/60 to-transparent px-3 pt-8 pb-3 text-left text-xs font-medium text-white opacity-0 transition-opacity group-hover:opacity-100"
+              >Change image</span
+            >
           </button>
           <Button v-if="avatar" size="sm" variant="ghost" @click="avatar = null"
             >Remove image</Button
           >
         </div>
 
-        <Tabs default-value="main" class="min-w-0 flex-1 gap-4">
+        <Tabs default-value="main" class="min-w-0 flex-1 gap-6">
           <TabsList>
             <TabsTrigger value="main">Character</TabsTrigger>
             <TabsTrigger value="greetings">Greetings</TabsTrigger>
@@ -268,7 +281,7 @@ async function remove() {
             <div
               v-for="(entry, i) in card.data.character_book?.entries ?? []"
               :key="i"
-              class="flex flex-col gap-3 rounded-xl border p-4"
+              class="flex flex-col gap-3 rounded-2xl border bg-card p-4"
             >
               <div class="flex items-center gap-2">
                 <Input

@@ -29,7 +29,11 @@ function pick(providerId: string, model: string) {
 <template>
   <Popover v-model:open="open">
     <PopoverTrigger as-child>
-      <Button variant="ghost" size="sm" class="max-w-72 justify-between gap-1 font-medium">
+      <Button
+        variant="ghost"
+        size="sm"
+        class="max-w-72 justify-between gap-1.5 rounded-full px-3 font-semibold"
+      >
         <span class="truncate">{{ model ?? 'Select model' }}</span>
         <ChevronsUpDownIcon class="opacity-50" />
       </Button>

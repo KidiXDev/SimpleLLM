@@ -1,14 +1,13 @@
 <script setup lang="ts">
-import { MessageSquarePlusIcon, PlusIcon, UploadIcon, UsersIcon } from '@lucide/vue'
+import { MessageSquarePlusIcon, PlusIcon, SearchIcon, UploadIcon } from '@lucide/vue'
 import { useFileDialog } from '@vueuse/core'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
+import PageHeader from '@/components/PageHeader.vue'
 import { Button } from '@/components/ui/button'
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Input } from '@/components/ui/input'
-import { SidebarTrigger } from '@/components/ui/sidebar'
 import { emptyCard } from '@/lib/cards/card'
 import { reportError } from '@/lib/notify'
 import { newId } from '@/lib/types'
@@ -42,6 +41,9 @@ onChange(async (files) => {
   for (const error of errors) toast.error(error)
 })
 
+const rosterNo = (id: string) =>
+  String(characters.characters.findIndex((c) => c.id === id) + 1).padStart(3, '0')
+
 async function create() {
   const c = await characters.save({ id: newId(), card: emptyCard(), avatar: null })
   await router.push(`/characters/${c.id}`)
@@ -54,65 +56,95 @@ async function startChat(characterId: string) {
 </script>
 
 <template>
-  <div class="flex h-svh min-w-0 flex-col">
-    <header class="flex h-12 shrink-0 items-center gap-2 border-b px-2">
-      <SidebarTrigger />
-      <h1 class="font-medium">Characters</h1>
-      <Input v-model="query" class="ml-auto h-8 w-56" placeholder="Search" />
-      <Button size="sm" variant="outline" @click="pickFiles()"><UploadIcon /> Import</Button>
-      <Button size="sm" @click="create().catch(reportError)"><PlusIcon /> New</Button>
-    </header>
+  <div class="flex h-full min-w-0 flex-col">
+    <PageHeader>
+      <h1 class="font-semibold">Characters</h1>
+      <span v-if="characters.characters.length" class="text-sm text-muted-foreground tabular-nums">
+        {{ characters.characters.length }}
+      </span>
+      <div class="relative ml-auto">
+        <SearchIcon
+          class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+        />
+        <Input v-model="query" class="h-8 w-56 rounded-lg pl-8" placeholder="Search" />
+      </div>
+      <Button size="sm" variant="outline" class="rounded-lg" @click="pickFiles()">
+        <UploadIcon /> Import
+      </Button>
+      <Button size="sm" class="press rounded-lg" @click="create().catch(reportError)">
+        <PlusIcon /> New
+      </Button>
+    </PageHeader>
 
-    <Empty v-if="!characters.characters.length" class="flex-1">
-      <EmptyHeader>
-        <EmptyMedia variant="icon"><UsersIcon /></EmptyMedia>
-        <EmptyTitle>No characters</EmptyTitle>
-        <EmptyDescription>Import PNG, JSON or CHARX cards (V1, V2, V3).</EmptyDescription>
-      </EmptyHeader>
-    </Empty>
+    <div
+      v-if="!characters.characters.length"
+      class="flex flex-1 flex-col items-center justify-center gap-6 px-6 pb-14 text-center"
+    >
+      <div
+        class="lcd-dots grid aspect-2/3 w-32 animate-pop place-items-center rounded-2xl font-pixel text-[48px] leading-none text-lcd-ink shadow-(--lift)"
+        aria-hidden="true"
+      >
+        ?
+      </div>
+      <div class="flex animate-rise flex-col items-center gap-2 [animation-delay:80ms]">
+        <h2 class="text-xl font-semibold tracking-tight">No characters yet</h2>
+        <p class="text-sm text-muted-foreground">PNG, JSON or CHARX cards, V1 to V3.</p>
+        <Button class="press mt-2 h-10 rounded-xl px-5" @click="pickFiles()">
+          <UploadIcon /> Import cards
+        </Button>
+      </div>
+    </div>
 
     <div
       v-else
-      class="grid flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-4 overflow-y-auto p-6"
+      class="grid flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-5 gap-y-7 overflow-y-auto px-6 pt-2 pb-8"
     >
-      <div
-        v-for="c in visible"
+      <article
+        v-for="(c, i) in visible"
         :key="c.id"
-        class="group relative flex flex-col overflow-hidden rounded-xl border bg-card transition-shadow hover:shadow-md"
+        class="group relative flex animate-rise flex-col gap-3"
+        :style="{ animationDelay: `${Math.min(i, 12) * 30}ms` }"
       >
-        <RouterLink :to="`/characters/${c.id}`" class="flex flex-col">
-          <div class="aspect-2/3 bg-muted">
-            <img
-              v-if="c.avatar"
-              :src="c.avatar"
-              :alt="c.card.data.name"
-              class="size-full object-cover"
-              loading="lazy"
-            />
-            <div
-              v-else
-              class="flex size-full items-center justify-center text-4xl text-muted-foreground"
-            >
-              {{ c.card.data.name.slice(0, 1) }}
-            </div>
-          </div>
-          <div class="flex flex-col gap-0.5 p-3">
-            <span class="truncate text-sm font-medium">{{ c.card.data.name }}</span>
-            <span class="truncate text-xs text-muted-foreground">
-              {{ c.card.data.creator || c.card.data.tags.slice(0, 3).join(', ') || ' ' }}
-            </span>
-          </div>
-        </RouterLink>
-        <Button
-          size="icon-sm"
-          variant="secondary"
-          class="absolute top-2 right-2 opacity-0 shadow transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-          aria-label="Start chat"
-          @click="startChat(c.id).catch(reportError)"
+        <RouterLink
+          :to="`/characters/${c.id}`"
+          class="relative block aspect-2/3 overflow-hidden rounded-2xl bg-muted shadow-(--lift) transition-transform duration-300 ease-out-expo group-hover:-translate-y-1"
         >
-          <MessageSquarePlusIcon />
-        </Button>
-      </div>
+          <img
+            v-if="c.avatar"
+            :src="c.avatar"
+            :alt="c.card.data.name"
+            class="size-full object-cover transition-transform duration-500 ease-out-expo group-hover:scale-[1.03]"
+            loading="lazy"
+          />
+          <span
+            v-else
+            class="lcd-dots grid size-full place-items-center font-pixel text-[48px] leading-none text-lcd-ink"
+          >
+            {{ c.card.data.name.slice(0, 1) }}
+          </span>
+          <span
+            class="pixel-text absolute top-2 left-2 rounded-md bg-lcd-ink px-1.5 py-1 text-lcd shadow-sm"
+          >
+            No.{{ rosterNo(c.id) }}
+          </span>
+        </RouterLink>
+        <div class="flex items-start justify-between gap-2 px-0.5">
+          <RouterLink :to="`/characters/${c.id}`" class="flex min-w-0 flex-col gap-0.5">
+            <span class="truncate text-sm font-semibold">{{ c.card.data.name }}</span>
+            <span class="truncate text-xs text-muted-foreground">
+              {{ c.card.data.creator || c.card.data.tags.slice(0, 3).join(', ') || 'No tags' }}
+            </span>
+          </RouterLink>
+          <Button
+            size="icon-sm"
+            class="press shrink-0 rounded-full opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+            aria-label="Start chat"
+            @click="startChat(c.id).catch(reportError)"
+          >
+            <MessageSquarePlusIcon />
+          </Button>
+        </div>
+      </article>
     </div>
   </div>
 </template>
