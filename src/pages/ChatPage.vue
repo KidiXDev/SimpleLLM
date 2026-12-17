@@ -72,7 +72,14 @@ async function send(text: string, attachments: Attachment[]) {
     c.webSearch = draftWebSearch.value
     await router.push(`/c/${c.id}`)
   }
-  await chats.send(c, text, attachments).catch(reportError)
+  try {
+    if (!c.model && pickerModel.value) {
+      await chats.update(c, { providerId: pickerProvider.value, model: pickerModel.value })
+    }
+    await chats.send(c, text, attachments)
+  } catch (error) {
+    reportError(error)
+  }
 }
 
 function setModel(providerId: string, model: string) {
@@ -89,15 +96,12 @@ function setWebSearch(value: boolean) {
 const pickerProvider = computed(
   () => conversation.value?.providerId ?? settings.defaultProvider?.id ?? null,
 )
-const pickerModel = computed(
-  () =>
-    conversation.value?.model ??
-    (settings.prefs.defaultProviderId === pickerProvider.value
-      ? settings.prefs.defaultModel
-      : null) ??
-    settings.defaultProvider?.models[0] ??
-    null,
-)
+const pickerModel = computed(() => {
+  if (conversation.value?.model) return conversation.value.model
+  if (pickerProvider.value === settings.defaultProvider?.id) return settings.defaultModel
+  const provider = settings.providerById(pickerProvider.value)
+  return provider?.modelId ?? provider?.models[0] ?? null
+})
 </script>
 
 <template>

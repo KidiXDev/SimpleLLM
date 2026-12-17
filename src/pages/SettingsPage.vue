@@ -37,7 +37,7 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import type { Action } from '@/lib/actions'
 import { reportError } from '@/lib/notify'
-import { newId, type Persona, type Provider } from '@/lib/types'
+import { newId, providerModelIds, type Persona, type Provider } from '@/lib/types'
 import { useSettings, type Mascot } from '@/stores/settings'
 
 const settings = useSettings()
@@ -180,7 +180,7 @@ const savePersona = (p: Persona) => settings.savePersona(p).catch(reportError)
                         >
                       </span>
                       <span class="truncate text-xs text-muted-foreground">
-                        {{ p.baseUrl }} · {{ p.models.length }} models
+                        {{ p.baseUrl }} · {{ providerModelIds(p).length }} models
                       </span>
                     </div>
                     <Button

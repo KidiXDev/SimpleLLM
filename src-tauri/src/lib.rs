@@ -48,6 +48,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/002_detach_deleted_characters.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 3,
+            description: "provider_model_id",
+            sql: include_str!("../migrations/003_provider_model_id.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

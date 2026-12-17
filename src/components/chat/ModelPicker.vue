@@ -12,6 +12,7 @@ import {
   CommandList,
 } from '@/components/ui/command'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { providerModelIds } from '@/lib/types'
 import { useSettings } from '@/stores/settings'
 
 defineProps<{ providerId: string | null; model: string | null }>()
@@ -49,7 +50,7 @@ function pick(providerId: string, model: string) {
             :heading="provider.name"
           >
             <CommandItem
-              v-for="m in provider.models"
+              v-for="m in providerModelIds(provider)"
               :key="m"
               :value="`${provider.name} ${m}`"
               @select="pick(provider.id, m)"

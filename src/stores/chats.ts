@@ -146,10 +146,6 @@ export const useChats = defineStore('chats', () => {
 
   function create(options: { mode?: ChatMode; characterId?: string; private?: boolean } = {}) {
     const provider = settings.defaultProvider
-    const model =
-      provider && provider.id === settings.prefs.defaultProviderId && settings.prefs.defaultModel
-        ? settings.prefs.defaultModel
-        : (provider?.models[0] ?? null)
     const character = characters.byId(options.characterId ?? null)
     const persona = settings.personaById(settings.prefs.defaultPersonaId)
     const now = Date.now()
@@ -158,7 +154,7 @@ export const useChats = defineStore('chats', () => {
       title: character?.card.data.name ?? NEW_TITLE,
       mode: character ? 'roleplay' : (options.mode ?? 'chat'),
       providerId: provider?.id ?? null,
-      model,
+      model: settings.defaultModel,
       systemPrompt: '',
       params: {},
       webSearch: false,

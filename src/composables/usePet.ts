@@ -50,10 +50,7 @@ export const usePet = createSharedComposable(() => {
 
   const masked = computed(() => current.value?.private ?? false)
 
-  const model = computed(
-    () =>
-      current.value?.model ?? settings.prefs.defaultModel ?? settings.defaultProvider?.models[0],
-  )
+  const model = computed(() => current.value?.model ?? settings.defaultModel)
 
   const typing = ref(false)
   const { start: stopTypingLater } = useTimeoutFn(() => (typing.value = false), 1200, {

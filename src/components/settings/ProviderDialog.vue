@@ -13,7 +13,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { reportError } from '@/lib/notify'
+import { errorText, reportError } from '@/lib/notify'
 import type { Provider } from '@/lib/types'
 import { useSettings } from '@/stores/settings'
 
@@ -24,6 +24,7 @@ const settings = useSettings()
 const name = ref('')
 const baseUrl = ref('')
 const apiKey = ref('')
+const modelId = ref('')
 const headers = ref('')
 const saving = ref(false)
 
@@ -32,6 +33,7 @@ watch(open, (isOpen) => {
   name.value = props.provider?.name ?? ''
   baseUrl.value = props.provider?.baseUrl ?? 'https://api.openai.com/v1'
   apiKey.value = ''
+  modelId.value = props.provider?.modelId ?? ''
   headers.value = Object.entries(props.provider?.headers ?? {})
     .map(([k, v]) => `${k}: ${v}`)
     .join('\n')
@@ -49,19 +51,31 @@ function parseHeaders(text: string): Record<string, string> {
 async function submit() {
   saving.value = true
   try {
-    const url = new URL(baseUrl.value.trim())
+    const url = new URL(baseUrl.value.trim()).toString().replace(/\/+$/, '')
+    const key = apiKey.value.trim()
+    const manualModel = modelId.value.trim() || null
     const provider = await settings.saveProvider(
       {
         ...(props.provider ? { id: props.provider.id } : {}),
         name: name.value.trim(),
-        baseUrl: url.toString().replace(/\/+$/, ''),
+        baseUrl: url,
         headers: parseHeaders(headers.value),
-        models: props.provider?.models ?? [],
+        models: props.provider?.baseUrl === url ? props.provider.models : [],
+        modelId: manualModel,
       },
-      props.provider && !apiKey.value ? undefined : apiKey.value.trim(),
+      props.provider && !key ? undefined : key,
     )
     open.value = false
-    await settings.refreshModels(provider.id)
+    if (!manualModel) {
+      try {
+        await settings.refreshModels(provider.id)
+      } catch (error) {
+        toast.warning('Provider saved. Model discovery failed.', {
+          description: `${errorText(error)}. Enter a Model ID to configure a model manually.`,
+        })
+        return
+      }
+    }
     toast.success('Provider saved')
   } catch (e) {
     reportError(e)
@@ -94,6 +108,14 @@ async function submit() {
             type="password"
             autocomplete="off"
             :placeholder="provider ? 'Unchanged' : 'Optional'"
+          />
+        </div>
+        <div class="flex flex-col gap-2">
+          <Label for="p-model">Model ID</Label>
+          <Input
+            id="p-model"
+            v-model="modelId"
+            placeholder="Optional, discover models automatically"
           />
         </div>
         <div class="flex flex-col gap-2">

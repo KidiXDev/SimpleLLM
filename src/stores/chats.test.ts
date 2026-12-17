@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { emptyCard } from '@/lib/cards/card'
 import { execute } from '@/lib/db'
 import { search } from '@/lib/firecrawl'
-import { streamChat } from '@/lib/openai'
+import { listModels, streamChat } from '@/lib/openai'
+import { providerModelIds } from '@/lib/types'
 
 import { useCharacters } from './characters'
 import { useChats } from './chats'
@@ -40,7 +41,7 @@ describe('chats store', () => {
     setActivePinia(createPinia())
     vi.mocked(execute).mockClear()
     useSettings().providers = [
-      { id: 'p', name: 'P', baseUrl: 'http://x', headers: {}, models: ['m'] },
+      { id: 'p', name: 'P', baseUrl: 'http://x', headers: {}, models: ['m'], modelId: null },
     ]
   })
 
@@ -63,6 +64,27 @@ describe('chats store', () => {
     const sql = vi.mocked(execute).mock.calls.map(([q]) => q)
     expect(sql.some((q) => q.includes('INSERT INTO conversations'))).toBe(true)
     expect(sql.filter((q) => q.includes('INSERT INTO messages')).length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('uses a saved model ID even when model discovery fails or returns other models', async () => {
+    const settings = useSettings()
+    const provider = await settings.saveProvider({
+      id: 'p',
+      name: 'TokenRouter',
+      baseUrl: 'https://api.tokenrouter.com/v1',
+      headers: {},
+      models: [],
+      modelId: 'vendor/manual',
+    })
+    const chats = useChats()
+    vi.mocked(listModels).mockRejectedValueOnce(new Error('HTTP 403'))
+    await expect(settings.refreshModels(provider.id)).rejects.toThrow('HTTP 403')
+    expect(chats.create().model).toBe('vendor/manual')
+
+    vi.mocked(listModels).mockResolvedValueOnce(['vendor/discovered', 'vendor/manual'])
+    await settings.refreshModels(provider.id)
+    expect(providerModelIds(provider)).toEqual(['vendor/manual', 'vendor/discovered'])
+    expect(chats.create().model).toBe('vendor/manual')
   })
 
   it('detaches private and unsaved chats when their character is deleted', async () => {

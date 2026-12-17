@@ -4,6 +4,12 @@ export interface Provider {
   baseUrl: string
   headers: Record<string, string>
   models: string[]
+  modelId: string | null
+}
+
+export function providerModelIds(provider: Provider): string[] {
+  const { modelId, models } = provider
+  return modelId ? [modelId, ...models.filter((model) => model !== modelId)] : models
 }
 
 export interface Params {

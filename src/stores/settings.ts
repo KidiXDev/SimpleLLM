@@ -5,7 +5,15 @@ import { execute, getSetting, select, setSetting } from '@/lib/db'
 import { listModels, type Endpoint } from '@/lib/openai'
 import { deleteSecret, getSecret, setSecret } from '@/lib/secrets'
 import type { WebSearchConfig } from '@/lib/tools'
-import { newId, upsert, type Params, type Persona, type Preset, type Provider } from '@/lib/types'
+import {
+  newId,
+  providerModelIds,
+  upsert,
+  type Params,
+  type Persona,
+  type Preset,
+  type Provider,
+} from '@/lib/types'
 
 export type Mascot = 'pixel' | 'mochi'
 
@@ -34,6 +42,7 @@ interface ProviderRow {
   base_url: string
   headers_json: string
   models_json: string
+  model_id: string | null
 }
 
 export const useSettings = defineStore('settings', () => {
@@ -48,6 +57,16 @@ export const useSettings = defineStore('settings', () => {
   const defaultProvider = computed(
     () => providerById(prefs.value.defaultProviderId) ?? providers.value[0],
   )
+  const defaultModel = computed(() => {
+    const provider = defaultProvider.value
+    if (!provider) return null
+    const models = providerModelIds(provider)
+    const preferred = prefs.value.defaultModel
+    if (provider.id === prefs.value.defaultProviderId && preferred && models.includes(preferred)) {
+      return preferred
+    }
+    return models[0] ?? null
+  })
 
   async function load() {
     const rows = await select<ProviderRow>('SELECT * FROM providers ORDER BY created_at')
@@ -57,6 +76,7 @@ export const useSettings = defineStore('settings', () => {
       baseUrl: r.base_url,
       headers: JSON.parse(r.headers_json) as Record<string, string>,
       models: JSON.parse(r.models_json) as string[],
+      modelId: r.model_id,
     }))
     personas.value = await select<Persona>(
       'SELECT id, name, description FROM personas ORDER BY created_at',
@@ -94,10 +114,11 @@ export const useSettings = defineStore('settings', () => {
       else await deleteSecret(providerKey(provider.id))
     }
     await execute(
-      `INSERT INTO providers (id, name, base_url, headers_json, models_json, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6)
+      `INSERT INTO providers (id, name, base_url, headers_json, models_json, created_at, model_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
        ON CONFLICT(id) DO UPDATE SET name = excluded.name, base_url = excluded.base_url,
-         headers_json = excluded.headers_json, models_json = excluded.models_json`,
+         headers_json = excluded.headers_json, models_json = excluded.models_json,
+         model_id = excluded.model_id`,
       [
         provider.id,
         provider.name,
@@ -105,6 +126,7 @@ export const useSettings = defineStore('settings', () => {
         JSON.stringify(provider.headers),
         JSON.stringify(provider.models),
         Date.now(),
+        provider.modelId,
       ],
     )
     upsert(providers.value, provider)
@@ -116,7 +138,12 @@ export const useSettings = defineStore('settings', () => {
     const provider = providerById(providerId)
     if (!provider) return
     const models = await listModels(await endpoint(providerId))
-    await saveProvider({ ...provider, models })
+    if (provider !== providerById(providerId)) return
+    await execute('UPDATE providers SET models_json = $1 WHERE id = $2', [
+      JSON.stringify(models),
+      providerId,
+    ])
+    provider.models = models
   }
 
   async function removeProvider(id: string) {
@@ -176,6 +203,7 @@ export const useSettings = defineStore('settings', () => {
     prefs,
     hasFirecrawlKey,
     defaultProvider,
+    defaultModel,
     providerById,
     personaById,
     load,
