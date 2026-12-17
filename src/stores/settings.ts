@@ -7,11 +7,14 @@ import { deleteSecret, getSecret, setSecret } from '@/lib/secrets'
 import type { WebSearchConfig } from '@/lib/tools'
 import { newId, upsert, type Params, type Persona, type Preset, type Provider } from '@/lib/types'
 
+export type Mascot = 'pixel' | 'mochi'
+
 export interface Prefs {
   defaultProviderId: string | null
   defaultModel: string | null
   defaultPersonaId: string | null
   firecrawlUrl: string
+  mascot: Mascot
 }
 
 const DEFAULT_PREFS: Prefs = {
@@ -19,6 +22,7 @@ const DEFAULT_PREFS: Prefs = {
   defaultModel: null,
   defaultPersonaId: null,
   firecrawlUrl: 'https://api.firecrawl.dev',
+  mascot: 'mochi',
 }
 
 const FIRECRAWL_KEY = 'firecrawl'

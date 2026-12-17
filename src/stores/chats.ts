@@ -82,6 +82,8 @@ export const useChats = defineStore('chats', () => {
   const sorted = computed(() => conversations.value.toSorted((a, b) => b.updatedAt - a.updatedAt))
   const byId = (id: string) => conversations.value.find((c) => c.id === id)
   const isRunning = (id: string) => id in running.value
+  const busy = computed(() => Object.keys(running.value).length > 0)
+  const lastResult = ref<{ ok: boolean; at: number }>()
 
   async function load() {
     const rows = await select<ConversationRow>('SELECT * FROM conversations')
@@ -243,6 +245,7 @@ export const useChats = defineStore('chats', () => {
       if (!controller.signal.aborted) variant.error = errorText(e)
     } finally {
       delete running.value[c.id]
+      lastResult.value = { ok: !variant.error, at: Date.now() }
       c.updatedAt = Date.now()
       await saveMessage(c, message)
       if (persisted.has(c.id)) await saveConversation(c)
@@ -362,6 +365,8 @@ export const useChats = defineStore('chats', () => {
     messages,
     byId,
     isRunning,
+    busy,
+    lastResult,
     load,
     loadMessages,
     create,
