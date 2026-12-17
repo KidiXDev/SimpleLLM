@@ -8,7 +8,7 @@ import PetScreen from './PetScreen.vue'
 defineProps<{ place: 'stage' | 'perch' }>()
 
 const settings = useSettings()
-const { mood, masked, typing } = usePet()
+const { mood, masked, typing, keystrokes } = usePet()
 </script>
 
 <template>
@@ -18,6 +18,8 @@ const { mood, masked, typing } = usePet()
     :mood="mood"
     :masked="masked"
     :typing="typing"
+    :keystrokes="keystrokes"
+    :perched="place === 'perch'"
     :class="place === 'stage' ? 'w-44' : 'w-[4.5rem]'"
   />
 </template>

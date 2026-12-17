@@ -56,10 +56,12 @@ export const usePet = createSharedComposable(() => {
   const { start: stopTypingLater } = useTimeoutFn(() => (typing.value = false), 1200, {
     immediate: false,
   })
+  const keystrokes = ref(0)
   function noteTyping() {
+    keystrokes.value++
     typing.value = true
     stopTypingLater()
   }
 
-  return { mood, masked, seconds, model, typing, noteTyping }
+  return { mood, masked, seconds, model, typing, keystrokes, noteTyping }
 })

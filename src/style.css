@@ -93,6 +93,7 @@
   --sidebar-ring: oklch(0.7 0.13 172);
   --lcd: oklch(0.845 0.062 121);
   --lcd-ink: oklch(0.3 0.032 125);
+  --mochi-mark: var(--primary-foreground);
   --bezel: oklch(0.7 0.13 172);
   --press: 0 2px 5px -1px oklch(0.35 0.09 172 / 0.45), inset 0 -2px 5px oklch(0 0 0 / 0.1);
   --press-down: 0 1px 2px oklch(0.35 0.09 172 / 0.35), inset 0 1px 4px oklch(0 0 0 / 0.12);
@@ -133,6 +134,7 @@
   --sidebar-ring: oklch(0.72 0.12 172);
   --lcd: oklch(0.79 0.058 121);
   --lcd-ink: oklch(0.27 0.03 125);
+  --mochi-mark: oklch(0.86 0.06 172);
   --bezel: oklch(0.52 0.1 175);
   --press: 0 2px 6px -1px oklch(0 0 0 / 0.5), inset 0 -2px 5px oklch(0 0 0 / 0.16);
   --press-down: 0 1px 2px oklch(0 0 0 / 0.45), inset 0 1px 4px oklch(0 0 0 / 0.2);
