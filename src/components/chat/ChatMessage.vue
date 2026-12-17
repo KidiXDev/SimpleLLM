@@ -14,7 +14,6 @@ import { useClipboard } from '@vueuse/core'
 import { computed, ref } from 'vue'
 
 import ContextActions from '@/components/ContextActions.vue'
-import PixelPet from '@/components/pet/PixelPet.vue'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Bubble, BubbleContent } from '@/components/ui/bubble'
 import { Button } from '@/components/ui/button'
@@ -31,9 +30,8 @@ import type { Action } from '@/lib/actions'
 import { activeVariant, type Conversation, type Message as ChatMessage } from '@/lib/types'
 import { useChats } from '@/stores/chats'
 
+import ChainOfThought from './ChainOfThought.vue'
 import Markdown from './Markdown.vue'
-import Reasoning from './Reasoning.vue'
-import ToolSteps from './ToolSteps.vue'
 
 const props = defineProps<{
   conversation: Conversation
@@ -157,18 +155,16 @@ const run = (action: Promise<unknown>) => {
         </Bubble>
 
         <template v-else>
-          <Reasoning
-            v-if="variant.reasoning"
+          <ChainOfThought
+            v-if="variant.reasoning || variant.tools?.length"
             :text="variant.reasoning"
-            :running="streaming && !variant.content"
+            :steps="variant.tools"
+            :running="
+              streaming &&
+              (!variant.content || !!variant.tools?.some((s) => s.result === undefined))
+            "
           />
-          <ToolSteps v-if="variant.tools?.length" :steps="variant.tools" />
-          <div
-            v-if="waiting"
-            class="lcd-dots w-fit animate-pop rounded-lg px-2 py-1.5 text-lcd-ink shadow-[inset_0_1px_3px_oklch(0_0_0/0.18)]"
-          >
-            <PixelPet mood="thinking" class="w-11" />
-          </div>
+          <span v-if="waiting" class="w-fit shimmer text-sm text-muted-foreground">Thinking</span>
           <Markdown v-if="variant.content" :value="variant.content" :streaming="streaming" />
           <Bubble v-if="variant.error" variant="destructive">
             <BubbleContent>{{ variant.error }}</BubbleContent>
