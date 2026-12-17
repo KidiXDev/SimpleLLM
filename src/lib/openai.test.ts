@@ -46,7 +46,12 @@ describe('provider requests', () => {
       expect(headers.get('Authorization')).toBe('Bearer provider-key')
     }
     expect(request.mock.calls[1]?.[1]?.body).toBe(
-      JSON.stringify({ model: 'vendor/model', messages: [], stream: true }),
+      JSON.stringify({
+        model: 'vendor/model',
+        messages: [],
+        stream: true,
+        stream_options: { include_usage: true },
+      }),
     )
   })
 
@@ -88,6 +93,7 @@ describe('readStream', () => {
         event({ reasoning_content: 'hm' }),
         event({ content: 'Hel' }),
         event({ content: 'lo' }, 'stop'),
+        `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 12, completion_tokens: 3 } })}\n`,
       ),
       (e) => events.push(e),
     )
@@ -96,7 +102,11 @@ describe('readStream', () => {
       { type: 'content', text: 'Hel' },
       { type: 'content', text: 'lo' },
     ])
-    expect(result).toEqual({ toolCalls: [], finishReason: 'stop' })
+    expect(result).toEqual({
+      toolCalls: [],
+      finishReason: 'stop',
+      usage: { prompt: 12, completion: 3 },
+    })
   })
 
   it('accumulates tool call deltas by index', async () => {

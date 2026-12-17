@@ -233,10 +233,16 @@ export const useChats = defineStore('chats', () => {
           ...c.params,
           ...tools,
         }
-        const { toolCalls } = await streamChat(ep, body, controller.signal, (e) => {
+        const { toolCalls, usage } = await streamChat(ep, body, controller.signal, (e) => {
           if (e.type === 'content') variant.content += e.text
           else variant.reasoning = (variant.reasoning ?? '') + e.text
         })
+        if (usage) {
+          variant.usage = {
+            prompt: usage.prompt,
+            completion: (variant.usage?.completion ?? 0) + usage.completion,
+          }
+        }
         if (!toolCalls.length || round === toolRounds) break
         variant.tools ??= []
         for (const call of toolCalls) {

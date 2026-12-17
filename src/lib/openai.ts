@@ -1,5 +1,7 @@
 import { fetch } from '@tauri-apps/plugin-http'
 
+import type { Usage } from './types'
+
 export interface Endpoint {
   baseUrl: string
   apiKey: string | null
@@ -39,6 +41,7 @@ export type StreamEvent = { type: 'content' | 'reasoning'; text: string }
 export interface StreamResult {
   toolCalls: ApiToolCall[]
   finishReason: string | null
+  usage: Usage | null
 }
 
 interface ChunkToolCall {
@@ -57,6 +60,7 @@ interface Chunk {
     }
     finish_reason?: string | null
   }[]
+  usage?: { prompt_tokens?: number; completion_tokens?: number } | null
   error?: { message?: string }
 }
 
@@ -85,9 +89,16 @@ export async function readStream(
 ): Promise<StreamResult> {
   const calls: ApiToolCall[] = []
   let finishReason: string | null = null
+  let usage: Usage | null = null
   for await (const data of sseData(body)) {
     const chunk = JSON.parse(data) as Chunk
     if (chunk.error) throw new Error(chunk.error.message ?? 'Stream error')
+    if (chunk.usage) {
+      usage = {
+        prompt: chunk.usage.prompt_tokens ?? 0,
+        completion: chunk.usage.completion_tokens ?? 0,
+      }
+    }
     const choice = chunk.choices?.[0]
     if (!choice) continue
     const delta = choice.delta
@@ -106,7 +117,7 @@ export async function readStream(
     }
     finishReason = choice.finish_reason ?? finishReason
   }
-  return { toolCalls: calls.filter(Boolean), finishReason }
+  return { toolCalls: calls.filter(Boolean), finishReason, usage }
 }
 
 const join = (base: string, path: string) => base.replace(/\/+$/, '') + path
@@ -149,7 +160,7 @@ export async function streamChat(
 ): Promise<StreamResult> {
   const res = await request(ep, '/chat/completions', {
     method: 'POST',
-    body: JSON.stringify({ ...body, stream: true }),
+    body: JSON.stringify({ ...body, stream: true, stream_options: { include_usage: true } }),
     signal,
   })
   if (!res.body) throw new Error('Empty response')

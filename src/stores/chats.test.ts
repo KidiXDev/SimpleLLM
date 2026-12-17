@@ -29,7 +29,7 @@ vi.mock('@/lib/openai', () => ({
   streamChat: vi.fn(
     async (_ep: unknown, _body: unknown, _signal: unknown, onEvent: (e: object) => void) => {
       onEvent({ type: 'content', text: 'Hello!' })
-      return { toolCalls: [], finishReason: 'stop' }
+      return { toolCalls: [], finishReason: 'stop', usage: { prompt: 5, completion: 2 } }
     },
   ),
   completeChat: vi.fn(async () => 'A title'),
@@ -52,6 +52,7 @@ describe('chats store', () => {
     const [user, reply] = chats.messages[c.id] ?? []
     expect(user?.variants[0]?.content).toBe('hi')
     expect(reply?.variants[0]?.content).toBe('Hello!')
+    expect(reply?.variants[0]?.usage).toEqual({ prompt: 5, completion: 2 })
     expect(c.title).toBe('A title')
     expect(execute).not.toHaveBeenCalled()
   })
@@ -124,6 +125,7 @@ describe('chats store', () => {
           },
         ],
         finishReason: 'tool_calls',
+        usage: null,
       }
     })
 

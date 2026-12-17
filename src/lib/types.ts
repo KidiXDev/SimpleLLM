@@ -28,11 +28,17 @@ export interface ToolStep {
   result?: string
 }
 
+export interface Usage {
+  prompt: number
+  completion: number
+}
+
 export interface Variant {
   content: string
   reasoning?: string
   tools?: ToolStep[]
   error?: string
+  usage?: Usage
 }
 
 export interface Attachment {

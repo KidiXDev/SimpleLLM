@@ -56,6 +56,12 @@ const waiting = computed(
     !variant.value.tools?.length,
 )
 
+const compact = new Intl.NumberFormat(undefined, { notation: 'compact' })
+const usage = computed(() => {
+  const u = variant.value.usage
+  return u && `${compact.format(u.prompt)} in · ${compact.format(u.completion)} out`
+})
+
 const editing = ref(false)
 const draft = ref('')
 
@@ -271,6 +277,7 @@ const run = (action: Promise<unknown>) => {
             </TooltipTrigger>
             <TooltipContent>Delete</TooltipContent>
           </Tooltip>
+          <span v-if="usage" class="ml-1.5 text-xs tabular-nums">{{ usage }}</span>
         </MessageFooter>
       </MessageContent>
     </Message>
