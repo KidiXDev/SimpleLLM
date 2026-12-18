@@ -17,6 +17,7 @@ import type {
   ModeSpec,
   Plugin,
   PluginPermission,
+  ViewSpec,
 } from '@/plugins/sdk'
 
 import { useChats } from './chats'
@@ -81,11 +82,18 @@ export const usePlugins = defineStore('plugins', () => {
     Object.fromEntries(HOST_TOOLS.map((t) => [t.name, markRaw({ pluginId: HOST, spec: t })])),
   )
   const commands = ref<Record<string, Registered<CommandSpec>>>({})
+  const views = ref<Record<string, Registered<ViewSpec>>>({})
   const pending = ref<Record<string, (reply: Reply) => void>>({})
   const rules = ref<Record<string, string[]>>({})
 
   const byId = (id: string) => plugins.value.find((p) => p.manifest.id === id)
   const agentEnabled = computed(() => 'agent' in modes.value)
+  const viewPages = computed(() =>
+    Object.values(views.value).map(({ pluginId, spec }) => ({
+      path: `/plugin/${pluginId}/${spec.id}`,
+      title: spec.title,
+    })),
+  )
 
   /** Permissions the manifest asks for that the user has not approved. */
   function missing(id: string): PluginPermission[] {
@@ -114,6 +122,7 @@ export const usePlugins = defineStore('plugins', () => {
         modes: { register: (spec) => claim(modes.value, spec.id, spec) },
         tools: { register: (spec) => claim(tools.value, spec.name, spec) },
         commands: { register: (spec) => claim(commands.value, `${pluginId}:${spec.id}`, spec) },
+        views: { register: (spec) => claim(views.value, `${pluginId}:${spec.id}`, spec) },
       })
       active.value[pluginId] = true
       delete failures.value[pluginId]
@@ -129,7 +138,11 @@ export const usePlugins = defineStore('plugins', () => {
     const chats = useChats()
     for (const c of chats.conversations) if (stopped.includes(c.mode)) chats.stop(c.id)
     for (const id of stopped) delete modes.value[id]
-    const registries: Record<string, Registered<unknown>>[] = [tools.value, commands.value]
+    const registries: Record<string, Registered<unknown>>[] = [
+      tools.value,
+      commands.value,
+      views.value,
+    ]
     for (const registry of registries) {
       for (const [key, entry] of Object.entries(registry)) {
         if (entry.pluginId === pluginId) delete registry[key]
@@ -343,8 +356,10 @@ export const usePlugins = defineStore('plugins', () => {
     modes,
     tools,
     commands,
+    views,
     pending,
     agentEnabled,
+    viewPages,
     byId,
     missing,
     status,

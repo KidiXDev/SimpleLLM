@@ -72,14 +72,20 @@ const actions: Command[] = [
   { id: 'settings', label: 'Settings', icon: SettingsIcon, run: () => go('/settings') },
 ]
 
-const pluginCommands = computed(() =>
-  plugins.menuCommands('palette').map(({ key, label }) => ({
+const pluginCommands = computed(() => [
+  ...plugins.viewPages.map(({ path, title }) => ({
+    id: path,
+    label: title,
+    icon: PuzzleIcon,
+    run: () => go(path),
+  })),
+  ...plugins.menuCommands('palette').map(({ key, label }) => ({
     id: key,
     label,
     icon: PuzzleIcon,
     run: () => plugins.runCommand(key, go),
   })),
-)
+])
 
 const savedChats = computed(() =>
   chats.sorted.filter((c) => !c.private).toSorted((a, b) => Number(b.pinned) - Number(a.pinned)),

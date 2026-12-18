@@ -1,5 +1,6 @@
 mod process;
 mod snapshot;
+mod views;
 mod workspace;
 
 use keyring::{Entry, Error};
@@ -98,6 +99,8 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
         .manage(process::Procs::default())
+        .manage(views::Views::default())
+        .register_uri_scheme_protocol(views::SCHEME, views::serve)
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -122,7 +125,8 @@ pub fn run() {
             snapshot::snapshot_track,
             snapshot::snapshot_changes,
             snapshot::snapshot_revert,
-            snapshot::snapshot_delete
+            snapshot::snapshot_delete,
+            views::view_set
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -129,10 +129,27 @@ export interface CommandSpec {
   run(context: CommandContext): Promise<void>
 }
 
+export interface ViewHandle {
+  /** Sends a message to the page, where `simplellm.onMessage` receives it. */
+  post(message: unknown): void
+}
+
+export interface ViewSpec {
+  id: string
+  title: string
+  /**
+   * The page, shown in a sandboxed frame without network or app access. Its scripts talk to the
+   * plugin with `simplellm.post(message)` and `simplellm.onMessage(handler)`.
+   */
+  html: string
+  onMessage?(message: unknown, view: ViewHandle): void | Promise<void>
+}
+
 export interface PluginContext {
   modes: { register(mode: ModeSpec): void }
   tools: { register(tool: ToolSpec): void }
   commands: { register(command: CommandSpec): void }
+  views: { register(view: ViewSpec): void }
 }
 
 export interface Plugin {

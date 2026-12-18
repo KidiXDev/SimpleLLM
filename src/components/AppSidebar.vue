@@ -14,6 +14,7 @@ import {
   PinIcon,
   PinOffIcon,
   PlusIcon,
+  PuzzleIcon,
   SearchIcon,
   SettingsIcon,
   SquarePenIcon,
@@ -66,10 +67,12 @@ import { exportConversation } from '@/lib/exports'
 import { reportError } from '@/lib/notify'
 import { newId, type Conversation } from '@/lib/types'
 import { useChats } from '@/stores/chats'
+import { usePlugins } from '@/stores/plugins'
 import { useProjects } from '@/stores/projects'
 
 const chats = useChats()
 const projects = useProjects()
+const plugins = usePlugins()
 const route = useRoute()
 const router = useRouter()
 const pluginActions = usePluginActions()
@@ -209,6 +212,11 @@ const THEMES = [
         <SidebarMenuItem>
           <SidebarMenuButton as-child :is-active="route.path.startsWith('/characters')">
             <RouterLink to="/characters"><UsersIcon /> Characters</RouterLink>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+        <SidebarMenuItem v-for="v in plugins.viewPages" :key="v.path">
+          <SidebarMenuButton as-child :is-active="route.path === v.path">
+            <RouterLink :to="v.path"><PuzzleIcon /> {{ v.title }}</RouterLink>
           </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>

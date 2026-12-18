@@ -10,6 +10,7 @@ import type {
   PluginManifest,
   ToolContext,
   ToolSpec,
+  ViewSpec,
 } from '@/plugins/sdk'
 
 import { workerPlugin, type Spawn } from './worker'
@@ -57,14 +58,16 @@ const vmSpawn: Spawn = (source) => {
 async function start(code: string) {
   const tools: Record<string, ToolSpec> = {}
   const commands: Record<string, CommandSpec> = {}
+  const views: Record<string, ViewSpec> = {}
   const ctx: PluginContext = {
     modes: { register: () => {} },
     tools: { register: (t) => (tools[t.name] = t) },
     commands: { register: (c) => (commands[c.id] = c) },
+    views: { register: (v) => (views[v.id] = v) },
   }
   const plugin = workerPlugin(manifest, code, vmSpawn)
   await plugin.activate(ctx)
-  return { plugin, tools, commands }
+  return { plugin, tools, commands, views }
 }
 
 const toolContext = (signal = new AbortController().signal) => {
@@ -140,6 +143,9 @@ describe('worker plugins', () => {
       ),
     ).rejects.toThrow('Command x has unknown menus')
     await expect(
+      start(`exports.activate = (c) => c.views.register({ id: 'v', title: ' ', html: '' })`),
+    ).rejects.toThrow('View v needs a title')
+    await expect(
       start(`exports.activate = (c) => c.modes.register({ id: 'm', run() {} })`),
     ).rejects.toThrow('Local plugins cannot add modes yet')
   })
@@ -164,5 +170,18 @@ describe('worker plugins', () => {
     plugin.deactivate?.()
     await expect(pending).rejects.toThrow('Plugin stopped')
     await expect(tools['wait']?.run({}, toolContext().tc)).rejects.toThrow('Local is not running')
+  })
+
+  it('registers views and passes messages both ways', async () => {
+    const { views } = await start(`
+      exports.activate = (ctx) => ctx.views.register({
+        id: 'counter', title: 'Counter', html: '<p>Hi</p>',
+        onMessage(message, view) { view.post({ length: message.text.length }) },
+      })
+    `)
+    expect(views['counter']).toMatchObject({ title: 'Counter', html: '<p>Hi</p>' })
+    const post = vi.fn()
+    await views['counter']?.onMessage?.({ text: 'hello' }, { post })
+    expect(post).toHaveBeenCalledWith({ length: 5 })
   })
 })

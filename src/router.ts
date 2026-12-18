@@ -10,6 +10,11 @@ export const router = createRouter({
     { path: '/characters', component: () => import('./pages/CharactersPage.vue') },
     { path: '/characters/:id', component: () => import('./pages/CharacterPage.vue'), props: true },
     { path: '/projects/:id', component: () => import('./pages/ProjectPage.vue'), props: true },
+    {
+      path: '/plugin/:plugin/:view',
+      component: () => import('./pages/PluginViewPage.vue'),
+      props: true,
+    },
     { path: '/settings', component: () => import('./pages/SettingsPage.vue') },
   ],
 })

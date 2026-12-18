@@ -206,6 +206,20 @@ describe('plugin registry', () => {
     expect(seen[1]).toBeNull()
   })
 
+  it('lists views while their plugin runs', async () => {
+    const plugins = usePlugins()
+    plugins.plugins.push(
+      definePlugin({
+        manifest: testManifest('test.view'),
+        activate: (ctx) => ctx.views.register({ id: 'board', title: 'Board', html: '' }),
+      }),
+    )
+    await plugins.setEnabled('test.view', true)
+    expect(plugins.viewPages).toEqual([{ path: '/plugin/test.view/board', title: 'Board' }])
+    await plugins.setEnabled('test.view', false)
+    expect(plugins.viewPages).toEqual([])
+  })
+
   it('formats the example plugin time with its offset', () => {
     expect(localTime(new Date(2026, 0, 2, 3, 4, 5))).toMatch(
       /^2026-01-02 03:04:05 \S+ \(UTC[+-]\d\d:\d\d\)$/,

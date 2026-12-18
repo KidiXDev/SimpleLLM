@@ -40,7 +40,7 @@ const BOOTSTRAP = String.raw`'use strict';
   }
 })();
 const __post = self.postMessage.bind(self);
-const __handlers = { tool: new Map(), command: new Map() };
+const __handlers = { tool: new Map(), command: new Map(), view: new Map() };
 const __registered = [];
 const __running = new Map();
 const __module = { exports: {} };
@@ -59,6 +59,11 @@ const __context = {
     if (!spec || typeof spec.run !== 'function') throw new Error('A command needs a run function');
     __handlers.command.set(String(spec.id), spec.run);
     __registered.push({ kind: 'command', id: spec.id, label: spec.label, menus: __plain(spec.menus) });
+  } },
+  views: { register(spec) {
+    if (!spec || typeof spec.html !== 'string') throw new Error('A view needs html');
+    __handlers.view.set(String(spec.id), typeof spec.onMessage === 'function' ? spec.onMessage : () => {});
+    __registered.push({ kind: 'view', id: spec.id, title: spec.title, html: spec.html });
   } },
   modes: { register() { throw new Error('Local plugins cannot add modes yet'); } },
 };
@@ -90,6 +95,8 @@ self.onmessage = async (event) => {
           output: (chunk) => __event(m.id, 'output', String(chunk)),
           todos: (list) => __event(m.id, 'todos', __plain(list)),
           plan: (markdown) => __event(m.id, 'plan', String(markdown)) })
+      : m.kind === 'view'
+      ? await run(m.args, { post: (message) => __event(m.id, 'post', __plain(message)) })
       : await run({ chat: c.chat || null, message: c.message || null,
           notify: (text) => __event(m.id, 'notify', String(text)),
           copy: async (text) => __event(m.id, 'copy', String(text)),
@@ -169,7 +176,7 @@ export function workerPlugin(manifest: PluginManifest, code: string, spawn = spa
   }
 
   function call(
-    message: { kind: 'tool' | 'command'; name: string; args?: unknown; context: unknown },
+    message: { kind: 'tool' | 'command' | 'view'; name: string; args?: unknown; context?: unknown },
     events: Events,
     signal: AbortSignal,
   ): Promise<string> {
@@ -220,7 +227,25 @@ export function workerPlugin(manifest: PluginManifest, code: string, spawn = spa
       return
     }
     const id = String(raw['id'])
-    if (!/^[a-zA-Z0-9-]{1,64}$/.test(id)) throw new Error(`Invalid command id: ${id}`)
+    if (!/^[a-zA-Z0-9-]{1,64}$/.test(id))
+      throw new Error(`Invalid ${String(raw['kind'])} id: ${id}`)
+    if (raw['kind'] === 'view') {
+      const title = str(raw['title']).slice(0, 80)
+      if (!title.trim()) throw new Error(`View ${id} needs a title`)
+      ctx.views.register({
+        id,
+        title,
+        html: str(raw['html']),
+        onMessage: async (message, view) => {
+          await call(
+            { kind: 'view', name: id, args: message },
+            (event, value) => event === 'post' && view.post(value),
+            AbortSignal.timeout(COMMAND_TIMEOUT),
+          )
+        },
+      })
+      return
+    }
     const menus = raw['menus'] ?? ['palette']
     if (!Array.isArray(menus) || !menus.every((m) => MENUS.has(m))) {
       throw new Error(`Command ${id} has unknown menus`)
