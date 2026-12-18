@@ -2,13 +2,24 @@ import type { CardData } from './cards/card'
 import { activeEntries } from './cards/lorebook'
 import { applyMacros } from './cards/macros'
 import type { ApiMessage, ContentPart } from './openai'
-import { activeVariant, type Conversation, type Message, type Persona, type Variant } from './types'
+import {
+  activeVariant,
+  type Conversation,
+  type Message,
+  type Persona,
+  type Project,
+  type ProjectFile,
+  type Variant,
+} from './types'
 
 export interface PromptContext {
   conversation: Conversation
   character?: CardData | undefined
   persona?: Persona | undefined
+  project?: Project & { files: Pick<ProjectFile, 'name' | 'content'>[] }
 }
+
+const fileBlock = (name: string, content: string) => `<file name="${name}">\n${content}\n</file>`
 
 export const DEFAULT_ROLEPLAY_PROMPT =
   "Write {{char}}'s next reply in a fictional chat between {{char}} and {{user}}. Stay in character, be descriptive and proactive, and never write {{user}}'s actions or dialogue."
@@ -39,13 +50,23 @@ function expandVariant(variant: Variant): ApiMessage[] {
 function userContent(m: Message): string | ContentPart[] {
   const text = activeVariant(m).content
   if (!m.attachments?.length) return text
+  const documents = m.attachments.flatMap((a) => ('text' in a ? [fileBlock(a.name, a.text)] : []))
+  const images = m.attachments.flatMap((a): ContentPart[] =>
+    'dataUrl' in a ? [{ type: 'image_url', image_url: { url: a.dataUrl } }] : [],
+  )
+  const fullText = [...documents, text].filter(Boolean).join('\n\n')
+  return images.length ? [{ type: 'text', text: fullText }, ...images] : fullText
+}
+
+function chatSystem(ctx: PromptContext): string {
+  const project = ctx.project
   return [
-    { type: 'text', text },
-    ...m.attachments.map((a): ContentPart => ({
-      type: 'image_url',
-      image_url: { url: a.dataUrl },
-    })),
+    project?.instructions,
+    ...(project?.files.map((f) => fileBlock(f.name, f.content)) ?? []),
+    ctx.conversation.systemPrompt,
   ]
+    .filter(Boolean)
+    .join('\n\n')
 }
 
 function roleplaySystem(ctx: PromptContext, card: CardData, history: Message[]): string {
@@ -105,7 +126,7 @@ export function buildMessages(
   budget = Infinity,
 ): ApiMessage[] {
   const card = ctx.conversation.mode === 'roleplay' ? ctx.character : undefined
-  const system = card ? roleplaySystem(ctx, card, history) : ctx.conversation.systemPrompt
+  const system = card ? roleplaySystem(ctx, card, history) : chatSystem(ctx)
   const head: ApiMessage[] = system ? [{ role: 'system', content: system }] : []
   const tail: ApiMessage[] = []
   if (card?.post_history_instructions) {

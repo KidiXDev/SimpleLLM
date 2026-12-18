@@ -11,8 +11,8 @@ import {
   upsert,
   type Params,
   type Persona,
-  type Preset,
   type Provider,
+  type Workspace,
 } from '@/lib/types'
 
 export type Mascot = 'pixel' | 'mochi'
@@ -47,6 +47,17 @@ const DEFAULT_PREFS: Prefs = {
 const FIRECRAWL_KEY = 'firecrawl'
 const providerKey = (id: string) => `provider:${id}`
 
+interface WorkspaceRow {
+  id: string
+  name: string
+  provider_id: string | null
+  model: string | null
+  system_prompt: string
+  params_json: string
+  web_search: number
+  vision: number
+}
+
 interface ProviderRow {
   id: string
   name: string
@@ -59,12 +70,13 @@ interface ProviderRow {
 export const useSettings = defineStore('settings', () => {
   const providers = ref<Provider[]>([])
   const personas = ref<Persona[]>([])
-  const presets = ref<Preset[]>([])
+  const workspaces = ref<Workspace[]>([])
   const prefs = ref<Prefs>({ ...DEFAULT_PREFS })
   const hasFirecrawlKey = ref(false)
 
   const providerById = (id: string | null) => providers.value.find((p) => p.id === id)
   const personaById = (id: string | null) => personas.value.find((p) => p.id === id)
+  const workspaceById = (id: string | null) => workspaces.value.find((w) => w.id === id)
   const defaultProvider = computed(
     () => providerById(prefs.value.defaultProviderId) ?? providers.value[0],
   )
@@ -92,15 +104,17 @@ export const useSettings = defineStore('settings', () => {
     personas.value = await select<Persona>(
       'SELECT id, name, description FROM personas ORDER BY created_at',
     )
-    presets.value = (
-      await select<{ id: string; name: string; system_prompt: string; params_json: string }>(
-        'SELECT * FROM presets ORDER BY created_at',
-      )
+    workspaces.value = (
+      await select<WorkspaceRow>('SELECT * FROM workspaces ORDER BY created_at')
     ).map((r) => ({
       id: r.id,
       name: r.name,
+      providerId: r.provider_id,
+      model: r.model,
       systemPrompt: r.system_prompt,
       params: JSON.parse(r.params_json) as Params,
+      webSearch: r.web_search === 1,
+      vision: r.vision === 1,
     }))
     prefs.value = { ...DEFAULT_PREFS, ...(await getSetting<Partial<Prefs>>('prefs', {})) }
     hasFirecrawlKey.value = Boolean(await getSecret(FIRECRAWL_KEY).catch(() => null))
@@ -192,31 +206,45 @@ export const useSettings = defineStore('settings', () => {
     if (prefs.value.defaultPersonaId === id) await savePrefs({ defaultPersonaId: null })
   }
 
-  async function savePreset(preset: Preset) {
+  async function saveWorkspace(workspace: Workspace) {
     await execute(
-      `INSERT INTO presets (id, name, system_prompt, params_json, created_at) VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT(id) DO UPDATE SET name = excluded.name, system_prompt = excluded.system_prompt,
-         params_json = excluded.params_json`,
-      [preset.id, preset.name, preset.systemPrompt, JSON.stringify(preset.params), Date.now()],
+      `INSERT INTO workspaces (id, name, provider_id, model, system_prompt, params_json, web_search,
+         vision, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       ON CONFLICT(id) DO UPDATE SET name = excluded.name, provider_id = excluded.provider_id,
+         model = excluded.model, system_prompt = excluded.system_prompt,
+         params_json = excluded.params_json, web_search = excluded.web_search,
+         vision = excluded.vision`,
+      [
+        workspace.id,
+        workspace.name,
+        workspace.providerId,
+        workspace.model,
+        workspace.systemPrompt,
+        JSON.stringify(workspace.params),
+        workspace.webSearch ? 1 : 0,
+        workspace.vision ? 1 : 0,
+        Date.now(),
+      ],
     )
-    upsert(presets.value, preset)
+    upsert(workspaces.value, workspace)
   }
 
-  async function removePreset(id: string) {
-    await execute('DELETE FROM presets WHERE id = $1', [id])
-    presets.value = presets.value.filter((p) => p.id !== id)
+  async function removeWorkspace(id: string) {
+    await execute('DELETE FROM workspaces WHERE id = $1', [id])
+    workspaces.value = workspaces.value.filter((w) => w.id !== id)
   }
 
   return {
     providers,
     personas,
-    presets,
+    workspaces,
     prefs,
     hasFirecrawlKey,
     defaultProvider,
     defaultModel,
     providerById,
     personaById,
+    workspaceById,
     load,
     savePrefs,
     endpoint,
@@ -227,7 +255,7 @@ export const useSettings = defineStore('settings', () => {
     webSearchConfig,
     savePersona,
     removePersona,
-    savePreset,
-    removePreset,
+    saveWorkspace,
+    removeWorkspace,
   }
 })

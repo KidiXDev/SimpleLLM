@@ -28,6 +28,54 @@ export const pickFiles = (accept: string, multiple = false) =>
     input.click()
   })
 
+export const TEXT_FILE_ACCEPT = [
+  'text/*',
+  '.md',
+  '.markdown',
+  '.csv',
+  '.json',
+  '.jsonl',
+  '.xml',
+  '.yaml',
+  '.yml',
+  '.toml',
+  '.ini',
+  '.log',
+  '.html',
+  '.css',
+  '.js',
+  '.jsx',
+  '.ts',
+  '.tsx',
+  '.vue',
+  '.py',
+  '.rs',
+  '.go',
+  '.java',
+  '.kt',
+  '.c',
+  '.h',
+  '.cpp',
+  '.hpp',
+  '.cs',
+  '.rb',
+  '.php',
+  '.swift',
+  '.sh',
+  '.ps1',
+  '.sql',
+].join(',')
+
+const MAX_TEXT_FILE_CHARS = 500_000
+
+// shortcut: no PDF/DOCX text extraction (needs a dependency like pdfjs-dist), add if asked.
+export async function readTextFile(file: Blob & { name: string }): Promise<string> {
+  const text = await file.text()
+  if (text.includes('\u0000')) throw new Error(`${file.name} is not a text file`)
+  if (text.length > MAX_TEXT_FILE_CHARS) throw new Error(`${file.name} is too large`)
+  return text
+}
+
 export const safeFileName = (name: string) =>
   name.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'untitled'
 

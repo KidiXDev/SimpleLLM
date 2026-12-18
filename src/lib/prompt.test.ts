@@ -17,6 +17,9 @@ const conversation = (patch: Partial<Conversation> = {}): Conversation => ({
   personaId: null,
   private: false,
   pinned: false,
+  archived: false,
+  workspaceId: null,
+  projectId: null,
   createdAt: 0,
   updatedAt: 0,
   ...patch,
@@ -106,6 +109,26 @@ describe('buildMessages', () => {
     ])
     expect(buildMessages(ctx, history, undefined, 1).map((m) => m.content)).toEqual(['sys', 'c'])
     expect(buildMessages(ctx, history)).toHaveLength(4)
+  })
+
+  it('adds project instructions, project files and document attachments', () => {
+    const out = buildMessages(
+      {
+        conversation: conversation({ systemPrompt: 'sys' }),
+        project: {
+          id: 'pr',
+          name: 'P',
+          instructions: 'Be brief',
+          workspaceId: null,
+          files: [{ name: 'notes.md', content: 'fact' }],
+        },
+      },
+      [msg('user', 'summarize', { attachments: [{ name: 'a.ts', text: 'code' }] })],
+    )
+    expect(out).toEqual([
+      { role: 'system', content: 'Be brief\n\n<file name="notes.md">\nfact\n</file>\n\nsys' },
+      { role: 'user', content: '<file name="a.ts">\ncode\n</file>\n\nsummarize' },
+    ])
   })
 
   it('lists greetings with macros applied', () => {

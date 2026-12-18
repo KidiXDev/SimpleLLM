@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   ArchiveRestoreIcon,
+  BoxIcon,
   CheckIcon,
   FileUpIcon,
   GlobeIcon,
@@ -13,7 +14,6 @@ import {
   PlusIcon,
   RefreshCwIcon,
   ServerIcon,
-  SlidersHorizontalIcon,
   StarIcon,
   SunIcon,
   Trash2Icon,
@@ -31,6 +31,7 @@ import MochiPet from '@/components/pet/MochiPet.vue'
 import PixelPet from '@/components/pet/PixelPet.vue'
 import Segmented from '@/components/Segmented.vue'
 import ProviderDialog from '@/components/settings/ProviderDialog.vue'
+import WorkspacesSection from '@/components/settings/WorkspacesSection.vue'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -68,7 +69,7 @@ const SECTIONS = [
   { id: 'providers', label: 'Providers', icon: ServerIcon },
   { id: 'search', label: 'Web search', icon: GlobeIcon },
   { id: 'personas', label: 'Personas', icon: UserRoundIcon },
-  { id: 'presets', label: 'Presets', icon: SlidersHorizontalIcon },
+  { id: 'workspaces', label: 'Workspaces', icon: BoxIcon },
   { id: 'chats', label: 'Chats', icon: MessagesSquareIcon },
   { id: 'appearance', label: 'Appearance', icon: PaletteIcon },
 ] as const
@@ -392,34 +393,8 @@ const restore = () => runRestore().catch(reportError)
               </TransitionGroup>
             </template>
 
-            <template v-else-if="section === 'presets'">
-              <header class="flex min-h-9 items-center">
-                <h2 class="text-xl font-semibold tracking-tight">Presets</h2>
-              </header>
-              <div v-if="settings.presets.length" class="divide-y rounded-2xl border bg-card">
-                <div
-                  v-for="p in settings.presets"
-                  :key="p.id"
-                  class="flex items-center gap-3 px-4 py-2.5 text-sm"
-                >
-                  <SlidersHorizontalIcon class="size-4 text-muted-foreground" />
-                  <span class="flex-1 truncate font-medium">{{ p.name }}</span>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label="Delete preset"
-                    @click="settings.removePreset(p.id).catch(reportError)"
-                  >
-                    <Trash2Icon />
-                  </Button>
-                </div>
-              </div>
-              <p
-                v-else
-                class="rounded-2xl border border-dashed px-6 py-10 text-center text-sm text-muted-foreground"
-              >
-                Save presets from a chat's settings.
-              </p>
+            <template v-else-if="section === 'workspaces'">
+              <WorkspacesSection />
             </template>
 
             <template v-else-if="section === 'chats'">

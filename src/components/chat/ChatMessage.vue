@@ -30,6 +30,7 @@ import type { Action } from '@/lib/actions'
 import { activeVariant, type Conversation, type Message as ChatMessage } from '@/lib/types'
 import { useChats } from '@/stores/chats'
 
+import AttachmentChips from './AttachmentChips.vue'
 import ChainOfThought from './ChainOfThought.vue'
 import Markdown from './Markdown.vue'
 
@@ -136,13 +137,15 @@ const run = (action: Promise<unknown>) => {
         <MessageHeader v-if="!isUser && name">{{ name }}</MessageHeader>
 
         <div v-if="message.attachments?.length" class="flex flex-wrap justify-end gap-2">
-          <img
-            v-for="file in message.attachments"
-            :key="file.name"
-            :src="file.dataUrl"
-            :alt="file.name"
-            class="max-h-48 rounded-lg border object-cover"
-          />
+          <template v-for="file in message.attachments" :key="file.name">
+            <img
+              v-if="'dataUrl' in file"
+              :src="file.dataUrl"
+              :alt="file.name"
+              class="max-h-48 rounded-lg border object-cover"
+            />
+            <AttachmentChips v-else :files="[file]" />
+          </template>
         </div>
 
         <div v-if="editing" class="flex w-full flex-col gap-2">

@@ -106,6 +106,32 @@ describe('chats store', () => {
     ])
   })
 
+  it('copies a workspace into new chats', () => {
+    const settings = useSettings()
+    settings.workspaces = [
+      {
+        id: 'w',
+        name: 'Coder',
+        providerId: 'p',
+        model: 'coder-model',
+        systemPrompt: 'Write code',
+        params: { temperature: 0.2 },
+        webSearch: true,
+        vision: false,
+      },
+    ]
+    const c = useChats().create({ workspaceId: 'w' })
+    expect(c).toMatchObject({
+      workspaceId: 'w',
+      providerId: 'p',
+      model: 'coder-model',
+      systemPrompt: 'Write code',
+      params: { temperature: 0.2 },
+      webSearch: true,
+    })
+    expect(c.params).not.toBe(settings.workspaces[0]?.params)
+  })
+
   it('stops after three search rounds even if the provider keeps requesting tools', async () => {
     const stream = vi.mocked(streamChat)
     stream.mockClear()

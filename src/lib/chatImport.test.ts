@@ -24,6 +24,7 @@ describe('parseChatFile', () => {
             attachments: [
               { name: 'a', dataUrl: 'data:image/png;base64,AA' },
               { name: 'b', dataUrl: 'https://evil' },
+              { name: 'c.md', text: 'doc' },
             ],
           },
           { role: 'assistant', variants: [{ content: 'a1' }, { content: 'a2' }], active: 9 },
@@ -42,6 +43,7 @@ describe('parseChatFile', () => {
     expect(chat.messages[0]?.id).not.toBe('x')
     expect(chat.messages[0]?.attachments).toEqual([
       { name: 'a', dataUrl: 'data:image/png;base64,AA' },
+      { name: 'c.md', text: 'doc' },
     ])
     expect(chat.messages[1]).toMatchObject({ role: 'assistant', active: 1 })
   })

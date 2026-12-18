@@ -6,7 +6,10 @@ const TABLES = [
   'providers',
   'characters',
   'personas',
-  'presets',
+  'workspaces',
+  'projects',
+  'project_files',
+  'prompts',
   'conversations',
   'messages',
   'settings',
@@ -19,7 +22,7 @@ type Row = Record<string, unknown>
 interface Backup {
   version: 1
   createdAt: number
-  tables: Partial<Record<(typeof TABLES)[number], Row[]>>
+  tables: Partial<Record<(typeof TABLES)[number] | 'presets', Row[]>>
 }
 
 const isObject = (v: unknown): v is Row => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -47,7 +50,7 @@ export async function restoreBackup(bytes: Uint8Array): Promise<void> {
   }
   const tables = backup['tables']
   for (const table of TABLES) {
-    const rows = tables[table]
+    const rows = tables[table] ?? (table === 'workspaces' ? tables['presets'] : undefined)
     if (!Array.isArray(rows)) continue
     const known = (await select<{ name: string }>(`PRAGMA table_info(${table})`)).map((c) => c.name)
     const key = table === 'settings' ? 'key' : 'id'

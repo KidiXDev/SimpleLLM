@@ -35,6 +35,16 @@ describe('backup', () => {
     expect(select).toHaveBeenCalled()
   })
 
+  it('restores presets from old backups as workspaces', async () => {
+    vi.mocked(execute).mockClear()
+    const old = { version: 1, tables: { presets: [{ id: 'w1', name: 'Coder' }] } }
+    await restoreBackup(zipSync({ 'simplellm-backup.json': strToU8(JSON.stringify(old)) }))
+    expect(execute).toHaveBeenCalledExactlyOnceWith(
+      'INSERT INTO workspaces (id, name) VALUES ($1, $2) ON CONFLICT(id) DO UPDATE SET name = excluded.name',
+      ['w1', 'Coder'],
+    )
+  })
+
   it('rejects other archives', async () => {
     await expect(restoreBackup(zipSync({ 'a.txt': strToU8('hi') }))).rejects.toThrow(
       'Not a SimpleLLM backup',

@@ -3,6 +3,8 @@ import {
   DownloadIcon,
   DramaIcon,
   EllipsisIcon,
+  FolderIcon,
+  FolderInputIcon,
   GhostIcon,
   MessageSquareIcon,
   MonitorIcon,
@@ -10,6 +12,7 @@ import {
   PencilIcon,
   PinIcon,
   PinOffIcon,
+  PlusIcon,
   SearchIcon,
   SettingsIcon,
   SquarePenIcon,
@@ -21,16 +24,8 @@ import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import ContextActions from '@/components/ContextActions.vue'
+import DeleteConfirmDialog from '@/components/DeleteConfirmDialog.vue'
 import DropdownActions from '@/components/DropdownActions.vue'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -41,10 +36,18 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
+  SidebarGroupAction,
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarHeader,
@@ -59,10 +62,12 @@ import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import type { Action } from '@/lib/actions'
 import { exportConversation } from '@/lib/exports'
 import { reportError } from '@/lib/notify'
-import type { Conversation } from '@/lib/types'
+import { newId, type Conversation } from '@/lib/types'
 import { useChats } from '@/stores/chats'
+import { useProjects } from '@/stores/projects'
 
 const chats = useChats()
+const projects = useProjects()
 const route = useRoute()
 const router = useRouter()
 const { store: theme } = useColorMode()
@@ -70,6 +75,9 @@ const { store: theme } = useColorMode()
 const query = ref('')
 const renaming = ref<Conversation>()
 const renameTo = ref('')
+const moving = ref<Conversation>()
+const projectOpen = ref(false)
+const projectName = ref('')
 const deletion = useDeleteConfirm(async (c: Conversation) => {
   await chats.remove(c.id)
   if (route.params['id'] === c.id) await router.replace('/')
@@ -97,7 +105,7 @@ const groups = computed(() => {
     ? chats.sorted.filter(
         (c) => !c.private && (c.title.toLowerCase().includes(q) || messageMatches.value.has(c.id)),
       )
-    : chats.sorted
+    : chats.sorted.filter((c) => !c.projectId)
   const today = new Date().setHours(0, 0, 0, 0)
   const buckets = [
     { label: 'Pinned', items: [] as Conversation[] },
@@ -129,15 +137,37 @@ async function rename() {
   renaming.value = undefined
 }
 
+async function createProject() {
+  const project = {
+    id: newId(),
+    name: projectName.value.trim(),
+    instructions: '',
+    workspaceId: null,
+  }
+  await projects.save(project)
+  projectOpen.value = false
+  projectName.value = ''
+  await router.push(`/projects/${project.id}`)
+}
+
+async function moveTo(projectId: unknown) {
+  const c = moving.value
+  moving.value = undefined
+  if (c) await chats.setFlags(c, { projectId: projectId === 'none' ? null : String(projectId) })
+}
+
 function chatActions(c: Conversation): Action[] {
   return [
     c.pinned
-      ? { label: 'Unpin', icon: PinOffIcon, run: () => chats.setPinned(c, false) }
-      : { label: 'Pin', icon: PinIcon, run: () => chats.setPinned(c, true) },
+      ? { label: 'Unpin', icon: PinOffIcon, run: () => chats.setFlags(c, { pinned: false }) }
+      : { label: 'Pin', icon: PinIcon, run: () => chats.setFlags(c, { pinned: true }) },
     { label: 'Rename', icon: PencilIcon, run: () => startRename(c) },
     ...(c.private
       ? []
-      : [{ label: 'Export', icon: DownloadIcon, run: () => exportConversation(c) }]),
+      : [
+          { label: 'Move to project', icon: FolderInputIcon, run: () => (moving.value = c) },
+          { label: 'Export', icon: DownloadIcon, run: () => exportConversation(c) },
+        ]),
     deletion.action(c),
   ]
 }
@@ -182,6 +212,24 @@ const THEMES = [
     </SidebarHeader>
 
     <SidebarContent class="px-1">
+      <SidebarGroup>
+        <SidebarGroupLabel>Projects</SidebarGroupLabel>
+        <SidebarGroupAction aria-label="New project" @click="projectOpen = true">
+          <PlusIcon />
+        </SidebarGroupAction>
+        <SidebarGroupContent>
+          <SidebarMenu>
+            <SidebarMenuItem v-for="p in projects.projects" :key="p.id">
+              <SidebarMenuButton as-child :is-active="route.path === `/projects/${p.id}`">
+                <RouterLink :to="`/projects/${p.id}`">
+                  <FolderIcon />
+                  <span class="truncate">{{ p.name }}</span>
+                </RouterLink>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarGroupContent>
+      </SidebarGroup>
       <SidebarGroup v-for="group in groups" :key="group.label">
         <SidebarGroupLabel>{{ group.label }}</SidebarGroupLabel>
         <SidebarGroupContent>
@@ -253,17 +301,39 @@ const THEMES = [
     </DialogContent>
   </Dialog>
 
-  <AlertDialog v-model:open="deleteOpen">
-    <AlertDialogContent>
-      <AlertDialogHeader>
-        <AlertDialogTitle>Delete “{{ deleting?.title }}”?</AlertDialogTitle>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel>Cancel</AlertDialogCancel>
-        <AlertDialogAction variant="destructive" @click="deletion.confirm().catch(reportError)">
-          Delete
-        </AlertDialogAction>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+  <Dialog v-model:open="projectOpen">
+    <DialogContent>
+      <DialogHeader><DialogTitle>New project</DialogTitle></DialogHeader>
+      <form class="flex flex-col gap-4" @submit.prevent="createProject().catch(reportError)">
+        <Input v-model="projectName" aria-label="Name" />
+        <DialogFooter>
+          <Button type="submit" :disabled="!projectName.trim()">Create</Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  </Dialog>
+
+  <Dialog :open="!!moving" @update:open="!$event && (moving = undefined)">
+    <DialogContent>
+      <DialogHeader><DialogTitle>Move to project</DialogTitle></DialogHeader>
+      <Select
+        :model-value="moving?.projectId ?? 'none'"
+        @update:model-value="moveTo($event).catch(reportError)"
+      >
+        <SelectTrigger class="w-full" aria-label="Project"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="none">No project</SelectItem>
+          <SelectItem v-for="p in projects.projects" :key="p.id" :value="p.id">
+            {{ p.name }}
+          </SelectItem>
+        </SelectContent>
+      </Select>
+    </DialogContent>
+  </Dialog>
+
+  <DeleteConfirmDialog
+    v-model:open="deleteOpen"
+    :name="deleting?.title"
+    @confirm="deletion.confirm().catch(reportError)"
+  />
 </template>

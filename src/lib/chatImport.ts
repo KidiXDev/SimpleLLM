@@ -67,8 +67,10 @@ function parseVariant(v: unknown): Variant {
 
 function parseAttachment(v: unknown): Attachment | null {
   if (!isObject(v)) return null
+  const name = text(v['name'])
+  if (typeof v['text'] === 'string') return { name: name || 'file', text: v['text'] }
   const dataUrl = text(v['dataUrl'])
-  return dataUrl.startsWith('data:image/') ? { name: text(v['name']) || 'image', dataUrl } : null
+  return dataUrl.startsWith('data:image/') ? { name: name || 'image', dataUrl } : null
 }
 
 function parseMessage(v: unknown): Message | null {

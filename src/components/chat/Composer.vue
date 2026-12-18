@@ -1,16 +1,7 @@
 <script setup lang="ts">
-import { ArrowUpIcon, GlobeIcon, PaperclipIcon, SquareIcon, XIcon } from '@lucide/vue'
-import { useFileDialog } from '@vueuse/core'
-import { ref } from 'vue'
+import { ArrowUpIcon, GlobeIcon, PaperclipIcon, SquareIcon } from '@lucide/vue'
+import { computed, ref } from 'vue'
 
-import {
-  Attachment as AttachmentItem,
-  AttachmentAction,
-  AttachmentActions,
-  AttachmentContent,
-  AttachmentMedia,
-  AttachmentTitle,
-} from '@/components/ui/attachment'
 import {
   InputGroup,
   InputGroupAddon,
@@ -19,15 +10,22 @@ import {
 } from '@/components/ui/input-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { usePet } from '@/composables/usePet'
-import { readAsDataUrl } from '@/lib/files'
+import { pickFiles, readAsDataUrl, readTextFile, TEXT_FILE_ACCEPT } from '@/lib/files'
+import { reportError } from '@/lib/notify'
 import type { Attachment } from '@/lib/types'
 
-const props = defineProps<{
-  running: boolean
-  canSearch: boolean
-  placeholder?: string
-  private?: boolean
-}>()
+import AttachmentChips from './AttachmentChips.vue'
+
+const props = withDefaults(
+  defineProps<{
+    running: boolean
+    canSearch: boolean
+    canAttachImages?: boolean
+    placeholder?: string
+    private?: boolean
+  }>(),
+  { canAttachImages: true },
+)
 const webSearch = defineModel<boolean>('webSearch', { default: false })
 const emit = defineEmits<{ send: [text: string, attachments: Attachment[]]; stop: [] }>()
 
@@ -35,12 +33,22 @@ const { noteTyping } = usePet()
 const text = ref('')
 const attachments = ref<Attachment[]>([])
 
-const { open: pickImages, onChange } = useFileDialog({ accept: 'image/*', multiple: true })
-onChange(async (files) => {
-  for (const file of files ?? []) {
-    attachments.value.push({ name: file.name, dataUrl: await readAsDataUrl(file) })
+const attachLabel = computed(() => (props.canAttachImages ? 'Attach files' : 'Attach text files'))
+
+async function attach() {
+  const accept = props.canAttachImages ? `image/*,${TEXT_FILE_ACCEPT}` : TEXT_FILE_ACCEPT
+  for (const file of await pickFiles(accept, true)) {
+    try {
+      attachments.value.push(
+        file.type.startsWith('image/')
+          ? { name: file.name, dataUrl: await readAsDataUrl(file) }
+          : { name: file.name, text: await readTextFile(file) },
+      )
+    } catch (e) {
+      reportError(e)
+    }
   }
-})
+}
 
 function submit() {
   if (props.running) return
@@ -65,17 +73,7 @@ function onKeydown(event: KeyboardEvent) {
     :class="props.private && 'border-dashed border-foreground/35'"
   >
     <InputGroupAddon v-if="attachments.length" align="block-start" class="flex-wrap gap-2">
-      <AttachmentItem v-for="(file, i) in attachments" :key="i" size="sm">
-        <AttachmentMedia variant="image"
-          ><img :src="file.dataUrl" :alt="file.name"
-        /></AttachmentMedia>
-        <AttachmentContent><AttachmentTitle>{{ file.name }}</AttachmentTitle></AttachmentContent>
-        <AttachmentActions>
-          <AttachmentAction aria-label="Remove" @click="attachments.splice(i, 1)">
-            <XIcon />
-          </AttachmentAction>
-        </AttachmentActions>
-      </AttachmentItem>
+      <AttachmentChips :files="attachments" removable @remove="attachments.splice($event, 1)" />
     </InputGroupAddon>
     <InputGroupTextarea
       v-model="text"
@@ -90,13 +88,13 @@ function onKeydown(event: KeyboardEvent) {
           <InputGroupButton
             size="icon-sm"
             variant="ghost"
-            aria-label="Attach images"
-            @click="pickImages()"
+            :aria-label="attachLabel"
+            @click="attach().catch(reportError)"
           >
             <PaperclipIcon />
           </InputGroupButton>
         </TooltipTrigger>
-        <TooltipContent>Attach images</TooltipContent>
+        <TooltipContent>{{ attachLabel }}</TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger as-child>

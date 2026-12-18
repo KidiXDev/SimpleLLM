@@ -19,6 +19,7 @@ import {
 } from '@/lib/types'
 
 import { useCharacters } from './characters'
+import { useProjects } from './projects'
 import { useSettings } from './settings'
 
 const MAX_TOOL_ROUNDS = 3
@@ -37,6 +38,9 @@ interface ConversationRow {
   character_id: string | null
   persona_id: string | null
   pinned: number
+  archived: number
+  workspace_id: string | null
+  project_id: string | null
   created_at: number
   updated_at: number
 }
@@ -51,16 +55,19 @@ async function saveConversation(c: Conversation) {
   if (c.private) return
   await execute(
     `INSERT INTO conversations (id, title, mode, provider_id, model, system_prompt, params_json,
-       web_search, character_id, persona_id, created_at, updated_at, pinned)
+       web_search, character_id, persona_id, created_at, updated_at, pinned, archived,
+       workspace_id, project_id)
      VALUES ($1, $2,
        CASE WHEN $3 = 'roleplay' AND $9 IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM characters WHERE id = $9) THEN 'chat' ELSE $3 END,
-       $4, $5, $6, $7, $8, (SELECT id FROM characters WHERE id = $9), $10, $11, $12, $13)
+       $4, $5, $6, $7, $8, (SELECT id FROM characters WHERE id = $9), $10, $11, $12, $13, $14,
+       $15, $16)
      ON CONFLICT(id) DO UPDATE SET title = excluded.title, provider_id = excluded.provider_id,
        model = excluded.model, system_prompt = excluded.system_prompt,
        params_json = excluded.params_json, web_search = excluded.web_search,
        persona_id = excluded.persona_id, updated_at = excluded.updated_at,
-       pinned = excluded.pinned`,
+       pinned = excluded.pinned, archived = excluded.archived,
+       workspace_id = excluded.workspace_id, project_id = excluded.project_id`,
     [
       c.id,
       c.title,
@@ -75,6 +82,9 @@ async function saveConversation(c: Conversation) {
       c.createdAt,
       c.updatedAt,
       c.pinned ? 1 : 0,
+      c.archived ? 1 : 0,
+      c.workspaceId,
+      c.projectId,
     ],
   )
 }
@@ -93,6 +103,7 @@ async function searchMessages(query: string): Promise<Set<string>> {
 export const useChats = defineStore('chats', () => {
   const settings = useSettings()
   const characters = useCharacters()
+  const projects = useProjects()
 
   const conversations = ref<Conversation[]>([])
   const messages = ref<Record<string, Message[]>>({})
@@ -121,6 +132,9 @@ export const useChats = defineStore('chats', () => {
       personaId: r.persona_id,
       private: false,
       pinned: r.pinned === 1,
+      archived: r.archived === 1,
+      workspaceId: r.workspace_id,
+      projectId: r.project_id,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
     }))
@@ -162,24 +176,38 @@ export const useChats = defineStore('chats', () => {
     if (persisted.has(c.id)) await saveConversation(c)
   }
 
-  function create(options: { mode?: ChatMode; characterId?: string; private?: boolean } = {}) {
+  function create(
+    options: {
+      mode?: ChatMode
+      characterId?: string
+      private?: boolean
+      workspaceId?: string | null
+      projectId?: string | null
+    } = {},
+  ) {
     const provider = settings.defaultProvider
     const character = characters.byId(options.characterId ?? null)
     const persona = settings.personaById(settings.prefs.defaultPersonaId)
+    const project = projects.byId(options.projectId ?? null)
+    const workspace = settings.workspaceById(options.workspaceId ?? project?.workspaceId ?? null)
+    const workspaceProvider = settings.providerById(workspace?.providerId ?? null)
     const now = Date.now()
     const c: Conversation = {
       id: newId(),
       title: character?.card.data.name ?? NEW_TITLE,
       mode: character ? 'roleplay' : (options.mode ?? 'chat'),
-      providerId: provider?.id ?? null,
-      model: settings.defaultModel,
-      systemPrompt: '',
-      params: {},
-      webSearch: false,
+      providerId: (workspaceProvider ?? provider)?.id ?? null,
+      model: (workspaceProvider && workspace?.model) || settings.defaultModel,
+      systemPrompt: workspace?.systemPrompt ?? '',
+      params: { ...workspace?.params },
+      webSearch: workspace?.webSearch ?? false,
       characterId: character?.id ?? null,
       personaId: persona?.id ?? null,
       private: options.private ?? false,
       pinned: false,
+      archived: false,
+      workspaceId: workspace?.id ?? null,
+      projectId: project?.id ?? null,
       createdAt: now,
       updatedAt: now,
     }
@@ -216,11 +244,31 @@ export const useChats = defineStore('chats', () => {
     }
   }
 
+  async function applyWorkspace(c: Conversation, workspaceId: string | null) {
+    const w = settings.workspaceById(workspaceId)
+    if (!w) return update(c, { workspaceId: null })
+    const provider = settings.providerById(w.providerId)
+    await update(c, {
+      workspaceId: w.id,
+      systemPrompt: w.systemPrompt,
+      params: { ...w.params },
+      webSearch: w.webSearch,
+      ...(provider && w.model ? { providerId: provider.id, model: w.model } : {}),
+    })
+  }
+
+  function removeProject(id: string) {
+    for (const c of conversations.value) if (c.projectId === id) c.projectId = null
+    return projects.remove(id)
+  }
+
   function promptContext(c: Conversation): PromptContext {
+    const project = projects.byId(c.projectId)
     return {
       conversation: c,
       character: characters.byId(c.characterId)?.card.data,
       persona: settings.personaById(c.personaId),
+      ...(project ? { project: { ...project, files: projects.filesOf(project.id) } } : {}),
     }
   }
 
@@ -385,8 +433,11 @@ export const useChats = defineStore('chats', () => {
     return c
   }
 
-  async function setPinned(c: Conversation, pinned: boolean) {
-    c.pinned = pinned
+  async function setFlags(
+    c: Conversation,
+    patch: Pick<Partial<Conversation>, 'pinned' | 'archived' | 'projectId'>,
+  ) {
+    Object.assign(c, patch)
     if (persisted.has(c.id)) await saveConversation(c)
   }
 
@@ -404,6 +455,8 @@ export const useChats = defineStore('chats', () => {
     update,
     remove,
     removeCharacter,
+    removeProject,
+    applyWorkspace,
     send,
     regenerate,
     continueReply,
@@ -414,6 +467,6 @@ export const useChats = defineStore('chats', () => {
     exportChat,
     searchMessages,
     importChat,
-    setPinned,
+    setFlags,
   }
 })

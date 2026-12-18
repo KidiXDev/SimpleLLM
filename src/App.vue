@@ -11,16 +11,18 @@ import { openExternal } from '@/lib/links'
 import { reportError } from '@/lib/notify'
 import { useCharacters } from '@/stores/characters'
 import { useChats } from '@/stores/chats'
+import { useProjects } from '@/stores/projects'
 import { useSettings } from '@/stores/settings'
 
 const ready = ref(false)
 const settings = useSettings()
 const characters = useCharacters()
 const chats = useChats()
+const projects = useProjects()
 
 onMounted(async () => {
   try {
-    await Promise.all([settings.load(), characters.load(), chats.load()])
+    await Promise.all([settings.load(), characters.load(), chats.load(), projects.load()])
   } catch (e) {
     reportError(e)
   }

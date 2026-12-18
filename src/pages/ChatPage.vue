@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { DownloadIcon, EllipsisIcon, GhostIcon } from '@lucide/vue'
+import { DownloadIcon, EllipsisIcon, FolderIcon, GhostIcon } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
@@ -25,12 +25,20 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from '@/components/ui/message-scroller'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { useCharacterAvatar } from '@/composables/useCharacterAvatar'
 import { exportConversation } from '@/lib/exports'
 import { reportError } from '@/lib/notify'
 import type { Attachment, Conversation, Message } from '@/lib/types'
 import { useCharacters } from '@/stores/characters'
 import { useChats } from '@/stores/chats'
+import { useProjects } from '@/stores/projects'
 import { CHAT_WIDTHS, useSettings } from '@/stores/settings'
 
 const props = defineProps<{ id?: string }>()
@@ -42,6 +50,7 @@ const chatWidth = computed(
   () => CHAT_WIDTHS.find((w) => w.value === settings.prefs.chatWidth)?.className ?? 'max-w-3xl',
 )
 const characters = useCharacters()
+const projects = useProjects()
 
 const conversation = computed(() => (props.id ? chats.byId(props.id) : undefined))
 const messages = computed<Message[]>(() => (props.id ? chats.messages[props.id] : undefined) ?? [])
@@ -56,6 +65,17 @@ watch(
   },
   { immediate: true },
 )
+
+const project = computed(() => projects.byId(conversation.value?.projectId ?? null))
+const canAttachImages = computed(
+  () => settings.workspaceById(conversation.value?.workspaceId ?? null)?.vision ?? true,
+)
+
+async function setWorkspace(id: unknown) {
+  if (typeof id !== 'string') return
+  if (conversation.value) return chats.applyWorkspace(conversation.value, id)
+  await router.push(`/c/${chats.create({ workspaceId: id }).id}`)
+}
 
 const character = computed(() => characters.byId(conversation.value?.characterId ?? null))
 const avatar = useCharacterAvatar(() => character.value?.id)
@@ -111,6 +131,27 @@ const pickerModel = computed(() => {
   <div class="flex h-full min-w-0 flex-col">
     <PageHeader>
       <ModelPicker :provider-id="pickerProvider" :model="pickerModel" @change="setModel" />
+      <Select
+        v-if="settings.workspaces.length && !messages.length && conversation?.mode !== 'roleplay'"
+        :model-value="conversation?.workspaceId ?? undefined"
+        @update:model-value="setWorkspace($event).catch(reportError)"
+      >
+        <SelectTrigger
+          size="sm"
+          class="w-auto max-w-48 border-0 shadow-none"
+          aria-label="Workspace"
+        >
+          <SelectValue placeholder="Workspace" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem v-for="w in settings.workspaces" :key="w.id" :value="w.id">
+            {{ w.name }}
+          </SelectItem>
+        </SelectContent>
+      </Select>
+      <Badge v-if="project" variant="secondary" as-child class="gap-1">
+        <RouterLink :to="`/projects/${project.id}`"><FolderIcon /> {{ project.name }}</RouterLink>
+      </Badge>
       <Badge v-if="conversation?.private" variant="secondary" class="animate-pop gap-1">
         <GhostIcon /> Private
       </Badge>
@@ -196,6 +237,7 @@ const pickerModel = computed(() => {
       <Composer
         :running="running"
         :can-search="settings.hasFirecrawlKey"
+        :can-attach-images="canAttachImages"
         :private="conversation?.private"
         :web-search="conversation?.webSearch ?? draftWebSearch"
         :placeholder="character ? `Message ${character.card.data.name}` : undefined"

@@ -15,49 +15,42 @@ import {
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
 import { DEFAULT_ROLEPLAY_PROMPT } from '@/lib/prompt'
-import { newId, type Conversation, type Params } from '@/lib/types'
+import { newId, type Conversation } from '@/lib/types'
 import { useChats } from '@/stores/chats'
 import { useSettings } from '@/stores/settings'
+
+import ParamsFields from './ParamsFields.vue'
 
 const props = defineProps<{ conversation: Conversation }>()
 
 const chats = useChats()
 const settings = useSettings()
-const presetName = ref('')
-
-const PARAMS: { key: keyof Params; label: string; step: number; min: number; max?: number }[] = [
-  { key: 'temperature', label: 'Temperature', step: 0.05, min: 0, max: 2 },
-  { key: 'top_p', label: 'Top P', step: 0.05, min: 0, max: 1 },
-  { key: 'max_tokens', label: 'Max tokens', step: 1, min: 1 },
-  { key: 'frequency_penalty', label: 'Frequency penalty', step: 0.1, min: -2, max: 2 },
-  { key: 'presence_penalty', label: 'Presence penalty', step: 0.1, min: -2, max: 2 },
-]
+const workspaceName = ref('')
 
 const update = (patch: Partial<Conversation>) => {
   chats.update(props.conversation, patch).catch((e: unknown) => console.error(e))
 }
 
-function setParam(key: keyof Params, raw: string | number) {
-  const params = { ...props.conversation.params }
-  const value = Number(raw)
-  if (raw === '' || Number.isNaN(value)) delete params[key]
-  else params[key] = value
-  update({ params })
+function applyWorkspace(id: unknown) {
+  if (typeof id !== 'string') return
+  chats.applyWorkspace(props.conversation, id).catch((e: unknown) => console.error(e))
 }
 
-function applyPreset(id: unknown) {
-  const preset = settings.presets.find((p) => p.id === id)
-  if (preset) update({ systemPrompt: preset.systemPrompt, params: { ...preset.params } })
-}
-
-async function savePreset() {
-  await settings.savePreset({
+async function saveWorkspace() {
+  const c = props.conversation
+  const workspace = {
     id: newId(),
-    name: presetName.value.trim(),
-    systemPrompt: props.conversation.systemPrompt,
-    params: { ...props.conversation.params },
-  })
-  presetName.value = ''
+    name: workspaceName.value.trim(),
+    providerId: c.providerId,
+    model: c.model,
+    systemPrompt: c.systemPrompt,
+    params: { ...c.params },
+    webSearch: c.webSearch,
+    vision: true,
+  }
+  await settings.saveWorkspace(workspace)
+  update({ workspaceId: workspace.id })
+  workspaceName.value = ''
 }
 </script>
 
@@ -73,12 +66,15 @@ async function savePreset() {
         <SheetTitle>Chat settings</SheetTitle>
       </SheetHeader>
       <div class="flex flex-col gap-5 px-4 pb-6">
-        <div v-if="settings.presets.length" class="flex flex-col gap-2">
-          <Label>Preset</Label>
-          <Select @update:model-value="applyPreset">
-            <SelectTrigger class="w-full"><SelectValue placeholder="Apply preset" /></SelectTrigger>
+        <div v-if="settings.workspaces.length" class="flex flex-col gap-2">
+          <Label>Workspace</Label>
+          <Select
+            :model-value="conversation.workspaceId ?? undefined"
+            @update:model-value="applyWorkspace"
+          >
+            <SelectTrigger class="w-full"><SelectValue placeholder="None" /></SelectTrigger>
             <SelectContent>
-              <SelectItem v-for="p in settings.presets" :key="p.id" :value="p.id">
+              <SelectItem v-for="p in settings.workspaces" :key="p.id" :value="p.id">
                 {{ p.name }}
               </SelectItem>
             </SelectContent>
@@ -116,26 +112,15 @@ async function savePreset() {
           />
         </div>
 
-        <div class="grid grid-cols-2 gap-3">
-          <div v-for="p in PARAMS" :key="p.key" class="flex flex-col gap-2">
-            <Label :for="p.key">{{ p.label }}</Label>
-            <Input
-              :id="p.key"
-              type="number"
-              placeholder="Default"
-              :step="p.step"
-              :min="p.min"
-              :max="p.max"
-              :model-value="conversation.params[p.key]"
-              @change="setParam(p.key, ($event.target as HTMLInputElement).value)"
-            />
-          </div>
-        </div>
+        <ParamsFields
+          :model-value="conversation.params"
+          @update:model-value="update({ params: $event })"
+        />
 
-        <form class="flex gap-2" @submit.prevent="savePreset">
-          <Input v-model="presetName" placeholder="Preset name" />
-          <Button type="submit" variant="outline" :disabled="!presetName.trim()"
-            >Save preset</Button
+        <form class="flex gap-2" @submit.prevent="saveWorkspace">
+          <Input v-model="workspaceName" placeholder="Workspace name" aria-label="Workspace name" />
+          <Button type="submit" variant="outline" :disabled="!workspaceName.trim()"
+            >Save as workspace</Button
           >
         </form>
       </div>

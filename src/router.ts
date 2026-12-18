@@ -9,6 +9,7 @@ export const router = createRouter({
     { path: '/c/:id', component: ChatPage, props: true },
     { path: '/characters', component: () => import('./pages/CharactersPage.vue') },
     { path: '/characters/:id', component: () => import('./pages/CharacterPage.vue'), props: true },
+    { path: '/projects/:id', component: () => import('./pages/ProjectPage.vue'), props: true },
     { path: '/settings', component: () => import('./pages/SettingsPage.vue') },
   ],
 })

@@ -41,10 +41,7 @@ export interface Variant {
   usage?: Usage
 }
 
-export interface Attachment {
-  name: string
-  dataUrl: string
-}
+export type Attachment = { name: string; dataUrl: string } | { name: string; text: string }
 
 export interface Message {
   id: string
@@ -69,6 +66,9 @@ export interface Conversation {
   personaId: string | null
   private: boolean
   pinned: boolean
+  archived: boolean
+  workspaceId: string | null
+  projectId: string | null
   createdAt: number
   updatedAt: number
 }
@@ -79,11 +79,29 @@ export interface Persona {
   description: string
 }
 
-export interface Preset {
+export interface Workspace {
   id: string
   name: string
+  providerId: string | null
+  model: string | null
   systemPrompt: string
   params: Params
+  webSearch: boolean
+  vision: boolean
+}
+
+export interface Project {
+  id: string
+  name: string
+  instructions: string
+  workspaceId: string | null
+}
+
+export interface ProjectFile {
+  id: string
+  projectId: string
+  name: string
+  content: string
 }
 
 export const activeVariant = (m: Message): Variant => m.variants[m.active] ?? { content: '' }
