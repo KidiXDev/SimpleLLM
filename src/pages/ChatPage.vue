@@ -115,6 +115,14 @@ const greeting = computed(() => {
 })
 
 const isAgent = computed(() => conversation.value?.mode === 'agent')
+const agentLocked = computed(() => isAgent.value && !plugins.agentEnabled)
+const agentPlugin = computed(() =>
+  plugins.plugins.find((p) => p.manifest.contributes.modes?.some((m) => m.id === 'agent')),
+)
+
+async function enableAgent() {
+  if (agentPlugin.value) await plugins.setEnabled(agentPlugin.value.manifest.id, true)
+}
 const showModes = computed(
   () =>
     (plugins.agentEnabled || isAgent.value) &&
@@ -307,7 +315,17 @@ const pickerModel = computed(() => {
           <Mascot place="perch" />
         </div>
       </Transition>
+      <div
+        v-if="agentLocked"
+        class="flex items-center justify-between gap-3 rounded-3xl border bg-card px-5 py-3"
+      >
+        <span class="text-sm text-muted-foreground">Agent is off</span>
+        <Button size="sm" class="rounded-full" @click="enableAgent().catch(reportError)">
+          Enable Agent
+        </Button>
+      </div>
       <Composer
+        v-else
         :running="running"
         :can-search="settings.hasFirecrawlKey"
         :can-attach-images="canAttachImages"

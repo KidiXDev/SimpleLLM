@@ -17,6 +17,16 @@ import { useRouter } from 'vue-router'
 
 import AgentRunView from '@/components/agent/AgentRunView.vue'
 import ContextActions from '@/components/ContextActions.vue'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Bubble, BubbleContent } from '@/components/ui/bubble'
 import { Button } from '@/components/ui/button'
@@ -111,7 +121,7 @@ const actions = computed<Action[]>(() => {
         label: 'Regenerate',
         icon: RefreshCwIcon,
         disabled: busy.value,
-        run: () => chats.regenerate(props.conversation, props.message.id),
+        run: regenerate,
       },
       {
         label: 'Continue',
@@ -135,6 +145,22 @@ const actions = computed<Action[]>(() => {
 
 const run = (action: Promise<unknown>) => {
   action.catch((e: unknown) => console.error(e))
+}
+
+const regenerateOpen = ref(false)
+const changedFiles = computed(() => {
+  const r = variant.value.run
+  return r?.changes && !r.reverted ? r.changes.length : 0
+})
+
+async function regenerate() {
+  if (changedFiles.value) regenerateOpen.value = true
+  else await chats.regenerate(props.conversation, props.message.id)
+}
+
+async function regenerateAfter(revert: boolean) {
+  if (revert) await chats.revert(props.conversation, props.message.id)
+  await chats.regenerate(props.conversation, props.message.id)
 }
 </script>
 
@@ -270,7 +296,7 @@ const run = (action: Promise<unknown>) => {
                   variant="ghost"
                   aria-label="Regenerate"
                   :disabled="busy"
-                  @click="run(chats.regenerate(conversation, message.id))"
+                  @click="run(regenerate())"
                 >
                   <RefreshCwIcon />
                 </Button>
@@ -323,6 +349,25 @@ const run = (action: Promise<unknown>) => {
           <span v-if="usage" class="ml-1.5 text-xs tabular-nums">{{ usage }}</span>
         </MessageFooter>
       </MessageContent>
+      <AlertDialog v-model:open="regenerateOpen">
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Revert file changes?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This run changed {{ changedFiles }} {{ changedFiles === 1 ? 'file' : 'files' }}.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction variant="outline" @click="regenerateAfter(false).catch(reportError)">
+              Keep and regenerate
+            </AlertDialogAction>
+            <AlertDialogAction @click="regenerateAfter(true).catch(reportError)">
+              Revert and regenerate
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Message>
   </ContextActions>
 </template>
