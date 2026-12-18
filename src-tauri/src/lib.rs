@@ -1,3 +1,7 @@
+mod process;
+mod snapshot;
+mod workspace;
+
 use keyring::{Entry, Error};
 use tauri_plugin_sql::{Migration, MigrationKind};
 
@@ -66,6 +70,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/005_workspaces_projects.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 6,
+            description: "agent_mode",
+            sql: include_str!("../migrations/006_agent_mode.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 
@@ -81,6 +91,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
+        .manage(process::Procs::default())
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -94,7 +105,18 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             secret_set,
             secret_get,
-            secret_delete
+            secret_delete,
+            workspace::ws_read,
+            workspace::ws_write,
+            workspace::ws_list,
+            workspace::ws_glob,
+            workspace::ws_grep,
+            process::proc_run,
+            process::proc_kill,
+            snapshot::snapshot_track,
+            snapshot::snapshot_changes,
+            snapshot::snapshot_revert,
+            snapshot::snapshot_delete
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
