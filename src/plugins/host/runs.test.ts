@@ -87,7 +87,7 @@ const invoked = (cmd: string) => vi.mocked(invoke).mock.calls.filter(([c]) => c 
 
 async function agentChat(permission: Permission) {
   const plugins = usePlugins()
-  await plugins.setEnabled('simplellm.agent', true)
+  await plugins.setEnabled('simplellm.agent', true, true)
   const chats = useChats()
   const c = chats.create({ mode: 'agent' })
   c.agent = { root: '/work', permission }
@@ -359,7 +359,7 @@ describe('agent runs', () => {
     const c = chats.create({ mode: 'agent' })
     await chats.send(c, 'go')
     expect(lastRun(chats, c.id)?.error).toBe('Enable Agent in Settings')
-    await usePlugins().setEnabled('simplellm.agent', true)
+    await usePlugins().setEnabled('simplellm.agent', true, true)
     await chats.regenerate(c, chats.messages[c.id]?.at(-1)?.id ?? '')
     expect(lastRun(chats, c.id)?.error).toBe('Choose a folder first')
   })

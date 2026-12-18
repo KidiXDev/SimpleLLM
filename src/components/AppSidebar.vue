@@ -60,6 +60,7 @@ import {
 } from '@/components/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
+import { usePluginActions } from '@/composables/usePluginActions'
 import type { Action } from '@/lib/actions'
 import { exportConversation } from '@/lib/exports'
 import { reportError } from '@/lib/notify'
@@ -71,6 +72,7 @@ const chats = useChats()
 const projects = useProjects()
 const route = useRoute()
 const router = useRouter()
+const pluginActions = usePluginActions()
 const { store: theme } = useColorMode()
 
 const query = ref('')
@@ -174,6 +176,7 @@ function chatActions(c: Conversation): Action[] {
           },
           { label: 'Export', icon: DownloadIcon, run: () => exportConversation(c) },
         ]),
+    ...pluginActions('chat', c),
     deletion.action(c),
   ]
 }

@@ -1,12 +1,23 @@
+import { invoke } from '@tauri-apps/api/core'
 import { defineStore } from 'pinia'
 import { computed, markRaw, ref } from 'vue'
+import { toast } from 'vue-sonner'
 
 import { execute, select } from '@/lib/db'
-import { newId, type Conversation } from '@/lib/types'
+import { activeVariant, newId, type ChatMode, type Conversation, type Message } from '@/lib/types'
 import agent from '@/plugins/agent'
 import example from '@/plugins/example'
+import { compatible, parseManifest } from '@/plugins/host/manifest'
 import { HOST_TOOLS, type HostToolSpec } from '@/plugins/host/tools'
-import type { CommandSpec, ModeSpec, Plugin } from '@/plugins/sdk'
+import { workerPlugin } from '@/plugins/host/worker'
+import type {
+  ChatSnapshot,
+  CommandMenu,
+  CommandSpec,
+  ModeSpec,
+  Plugin,
+  PluginPermission,
+} from '@/plugins/sdk'
 
 import { useChats } from './chats'
 
@@ -19,16 +30,51 @@ export interface Reply {
   feedback?: string
 }
 
+export type PluginStatus = 'off' | 'on' | 'review' | 'incompatible' | 'failed'
+
 interface Registered<T> {
   pluginId: string
   spec: T
 }
 
+interface StateRow {
+  id: string
+  enabled: number
+  settings_json: string
+  granted_json: string
+}
+
 const BUILTIN: Plugin[] = [agent, example]
 
+async function readLocal(path: string): Promise<Plugin> {
+  const read = (file: string) =>
+    invoke<{ content: string }>('ws_read', { root: path, path: file }).then((f) => f.content)
+  const manifest = parseManifest(await read('manifest.json'))
+  return workerPlugin(manifest, await read(manifest.main))
+}
+
+function snapshot(c: Conversation, messages: Message[]): ChatSnapshot {
+  return {
+    id: c.id,
+    title: c.title,
+    mode: c.mode,
+    messages: messages.map((m) => ({
+      id: m.id,
+      role: m.role,
+      content: activeVariant(m).content,
+    })),
+  }
+}
+
 export const usePlugins = defineStore('plugins', () => {
-  const plugins = BUILTIN.map((p) => markRaw(p))
+  const plugins = ref<Plugin[]>(BUILTIN.map((p) => markRaw(p)))
+  /** Folder of each local plugin, by plugin id. */
+  const local = ref<Record<string, string>>({})
+  const broken = ref<{ path: string; error: string }[]>([])
   const enabled = ref<Record<string, boolean>>({})
+  const granted = ref<Record<string, PluginPermission[]>>({})
+  const active = ref<Record<string, boolean>>({})
+  const failures = ref<Record<string, string>>({})
   const config = ref<Record<string, Record<string, number>>>({})
   const modes = ref<Record<string, Registered<ModeSpec>>>({})
   const tools = ref<Record<string, Registered<HostToolSpec>>>(
@@ -38,10 +84,25 @@ export const usePlugins = defineStore('plugins', () => {
   const pending = ref<Record<string, (reply: Reply) => void>>({})
   const rules = ref<Record<string, string[]>>({})
 
-  const byId = (id: string) => plugins.find((p) => p.manifest.id === id)
+  const byId = (id: string) => plugins.value.find((p) => p.manifest.id === id)
   const agentEnabled = computed(() => 'agent' in modes.value)
 
-  function activate(plugin: Plugin) {
+  /** Permissions the manifest asks for that the user has not approved. */
+  function missing(id: string): PluginPermission[] {
+    const have = granted.value[id] ?? []
+    return (byId(id)?.manifest.permissions ?? []).filter((p) => !have.includes(p))
+  }
+
+  function status(id: string): PluginStatus {
+    const plugin = byId(id)
+    if (!plugin || !compatible(plugin.manifest)) return 'incompatible'
+    if (active.value[id]) return 'on'
+    if (!enabled.value[id]) return 'off'
+    if (missing(id).length) return 'review'
+    return 'failed'
+  }
+
+  async function activate(plugin: Plugin) {
     const pluginId = plugin.manifest.id
     const claim = <T>(registry: Record<string, Registered<T>>, key: string, spec: T) => {
       const owner = registry[key]?.pluginId
@@ -49,13 +110,16 @@ export const usePlugins = defineStore('plugins', () => {
       registry[key] = markRaw({ pluginId, spec })
     }
     try {
-      plugin.activate({
+      await plugin.activate({
         modes: { register: (spec) => claim(modes.value, spec.id, spec) },
         tools: { register: (spec) => claim(tools.value, spec.name, spec) },
         commands: { register: (spec) => claim(commands.value, `${pluginId}:${spec.id}`, spec) },
       })
+      active.value[pluginId] = true
+      delete failures.value[pluginId]
     } catch (e) {
       deactivate(pluginId)
+      failures.value[pluginId] = e instanceof Error ? e.message : String(e)
       throw e
     }
   }
@@ -71,41 +135,118 @@ export const usePlugins = defineStore('plugins', () => {
         if (entry.pluginId === pluginId) delete registry[key]
       }
     }
+    byId(pluginId)?.deactivate?.()
+    delete active.value[pluginId]
+  }
+
+  /** Starts a plugin that is enabled, compatible and approved; a failure is shown in Settings. */
+  async function start(plugin: Plugin) {
+    const id = plugin.manifest.id
+    if (!enabled.value[id] || !compatible(plugin.manifest) || missing(id).length) return
+    try {
+      await activate(plugin)
+    } catch (e) {
+      console.error(`Plugin ${id} failed to start`, e)
+    }
+  }
+
+  async function addPlugin(plugin: Plugin, path: string) {
+    const id = plugin.manifest.id
+    if (byId(id)) throw new Error(`A plugin with the id ${id} is already installed`)
+    plugins.value.push(markRaw(plugin))
+    local.value[id] = path
+    await start(plugin)
   }
 
   async function load() {
-    const rows = await select<{ id: string; enabled: number; settings_json: string }>(
-      'SELECT * FROM plugin_state',
-    )
+    const rows = await select<StateRow>('SELECT * FROM plugin_state')
     for (const r of rows) {
       enabled.value[r.id] = r.enabled === 1
       config.value[r.id] = JSON.parse(r.settings_json) as Record<string, number>
+      granted.value[r.id] = JSON.parse(r.granted_json) as PluginPermission[]
     }
-    for (const p of plugins) {
-      if (!enabled.value[p.manifest.id]) continue
+    const folders = await select<{ path: string }>(
+      'SELECT path FROM local_plugins ORDER BY added_at',
+    )
+    for (const { path } of folders) {
       try {
-        activate(p)
+        await addPlugin(await readLocal(path), path)
       } catch (e) {
-        console.error(`Plugin ${p.manifest.id} failed to start`, e)
+        broken.value.push({ path, error: e instanceof Error ? e.message : String(e) })
       }
     }
+    for (const p of plugins.value) if (!local.value[p.manifest.id]) await start(p)
   }
 
   async function saveState(id: string) {
     await execute(
-      `INSERT INTO plugin_state (id, enabled, settings_json) VALUES ($1, $2, $3)
-       ON CONFLICT(id) DO UPDATE SET enabled = excluded.enabled, settings_json = excluded.settings_json`,
-      [id, enabled.value[id] ? 1 : 0, JSON.stringify(config.value[id] ?? {})],
+      `INSERT INTO plugin_state (id, enabled, settings_json, granted_json) VALUES ($1, $2, $3, $4)
+       ON CONFLICT(id) DO UPDATE SET enabled = excluded.enabled,
+         settings_json = excluded.settings_json, granted_json = excluded.granted_json`,
+      [
+        id,
+        enabled.value[id] ? 1 : 0,
+        JSON.stringify(config.value[id] ?? {}),
+        JSON.stringify(granted.value[id] ?? []),
+      ],
     )
   }
 
-  async function setEnabled(id: string, on: boolean) {
+  /** Turns a plugin on or off. Pass `approve` once the user has seen the permissions. */
+  async function setEnabled(id: string, on: boolean, approve = false) {
     const plugin = byId(id)
-    if (!plugin || !!enabled.value[id] === on) return
-    if (on) activate(plugin)
-    else deactivate(id)
-    enabled.value[id] = on
+    if (!plugin) return
+    if (!on) {
+      deactivate(id)
+      delete failures.value[id]
+      enabled.value[id] = false
+      await saveState(id)
+      return
+    }
+    if (!compatible(plugin.manifest)) {
+      throw new Error(`${plugin.manifest.name} needs a newer SimpleLLM`)
+    }
+    if (approve) granted.value[id] = [...plugin.manifest.permissions]
+    if (missing(id).length) throw new Error(`Approve access for ${plugin.manifest.name} first`)
+    enabled.value[id] = true
     await saveState(id)
+    if (!active.value[id]) await activate(plugin)
+  }
+
+  async function addLocal(path: string) {
+    const plugin = await readLocal(path)
+    await addPlugin(plugin, path)
+    await execute(
+      'INSERT INTO local_plugins (path, added_at) VALUES ($1, $2) ON CONFLICT(path) DO NOTHING',
+      [path, Date.now()],
+    )
+    return plugin.manifest
+  }
+
+  /** Reads a local plugin's files again and restarts it if it was running. */
+  async function reloadLocal(id: string) {
+    const path = local.value[id]
+    if (!path) return
+    const next = await readLocal(path)
+    if (next.manifest.id !== id) throw new Error('The plugin id changed. Remove and load it again.')
+    deactivate(id)
+    delete failures.value[id]
+    plugins.value = plugins.value.map((p) => (p.manifest.id === id ? markRaw(next) : p))
+    await start(next)
+  }
+
+  async function removeLocal(path: string) {
+    const id = Object.keys(local.value).find((key) => local.value[key] === path)
+    if (id) {
+      deactivate(id)
+      plugins.value = plugins.value.filter((p) => p.manifest.id !== id)
+      delete local.value[id]
+      delete enabled.value[id]
+      delete granted.value[id]
+      await execute('DELETE FROM plugin_state WHERE id = $1', [id])
+    }
+    broken.value = broken.value.filter((b) => b.path !== path)
+    await execute('DELETE FROM local_plugins WHERE path = $1', [path])
   }
 
   function setting(id: string, key: string): number {
@@ -118,6 +259,36 @@ export const usePlugins = defineStore('plugins', () => {
   async function saveSetting(id: string, key: string, value: number) {
     config.value[id] = { ...config.value[id], [key]: value }
     await saveState(id)
+  }
+
+  function menuCommands(menu: CommandMenu) {
+    return Object.entries(commands.value)
+      .filter(([, { spec }]) => (spec.menus ?? ['palette']).includes(menu))
+      .map(([key, { spec }]) => ({ key, label: spec.label }))
+  }
+
+  /** Runs a command; menu commands get the chat and message they were opened on. */
+  async function runCommand(
+    key: string,
+    navigate: (path: string) => unknown,
+    target: { conversation?: Conversation; messageId?: string } = {},
+  ) {
+    const entry = commands.value[key]
+    if (!entry) return
+    const chats = useChats()
+    const readsChats = byId(entry.pluginId)?.manifest.permissions.includes('chats:read')
+    const c = readsChats ? target.conversation : undefined
+    const chat = c ? snapshot(c, await chats.loadMessages(c.id)) : null
+    await entry.spec.run({
+      chat,
+      message: chat?.messages.find((m) => m.id === target.messageId) ?? null,
+      notify: (message) => void toast(message),
+      copy: (text) => navigator.clipboard.writeText(text),
+      newChat: async (mode) => {
+        if (mode !== 'chat' && !(mode in modes.value)) throw new Error(`Unknown mode: ${mode}`)
+        await navigate(`/c/${chats.create({ mode: mode as ChatMode }).id}`)
+      },
+    })
   }
 
   /** Resolves when the user answers the approval for `itemId`; rejects if the run is stopped. */
@@ -163,20 +334,29 @@ export const usePlugins = defineStore('plugins', () => {
       [newId(), c.id, rule, Date.now()],
     )
   }
-
   return {
     plugins,
+    local,
+    broken,
     enabled,
+    failures,
     modes,
     tools,
     commands,
     pending,
     agentEnabled,
     byId,
+    missing,
+    status,
     load,
     setEnabled,
+    addLocal,
+    reloadLocal,
+    removeLocal,
     setting,
     saveSetting,
+    menuCommands,
+    runCommand,
     ask,
     answer,
     loadRules,

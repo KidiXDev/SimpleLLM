@@ -1,19 +1,43 @@
 <script setup lang="ts">
+import { FolderOpenIcon, RotateCwIcon, Trash2Icon } from '@lucide/vue'
+import { ref } from 'vue'
+import { toast } from 'vue-sonner'
+
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
+import { pickFolder } from '@/lib/files'
 import { reportError } from '@/lib/notify'
-import type { NumberSetting, PluginPermission } from '@/plugins/sdk'
+import { PERMISSION_LABELS } from '@/plugins/host/manifest'
+import type { NumberSetting } from '@/plugins/sdk'
 import { usePlugins } from '@/stores/plugins'
 
-const plugins = usePlugins()
+import PluginAccessDialog from './PluginAccessDialog.vue'
 
-const PERMISSION_LABELS: Record<PluginPermission, string> = {
-  model: 'Models',
-  'workspace:read': 'Read files',
-  'workspace:write': 'Edit files',
-  'process:exec': 'Run commands',
-  web: 'Web access',
+const plugins = usePlugins()
+const approving = ref<string | null>(null)
+
+const STATUS_TEXT = {
+  incompatible: 'Needs a newer SimpleLLM',
+  review: 'Asks for new access',
+} as const
+
+async function toggle(id: string, on: boolean) {
+  if (on && plugins.missing(id).length) approving.value = id
+  else await plugins.setEnabled(id, on)
+}
+
+async function loadFolder() {
+  const path = await pickFolder()
+  if (!path) return
+  await plugins.addLocal(path)
+  toast('Plugin loaded')
+}
+
+async function reload(id: string) {
+  await plugins.reloadLocal(id)
+  toast(plugins.failures[id] ? 'Reload failed' : 'Plugin reloaded')
 }
 
 function saveSetting(id: string, spec: NumberSetting, raw: string) {
@@ -25,8 +49,11 @@ function saveSetting(id: string, spec: NumberSetting, raw: string) {
 </script>
 
 <template>
-  <header class="flex min-h-9 items-center">
+  <header class="flex min-h-9 items-center justify-between gap-3">
     <h2 class="text-xl font-semibold tracking-tight">Plugins</h2>
+    <Button size="sm" variant="outline" @click="loadFolder().catch(reportError)">
+      <FolderOpenIcon /> Load folder
+    </Button>
   </header>
   <div
     v-for="{ manifest: m } in plugins.plugins"
@@ -35,26 +62,52 @@ function saveSetting(id: string, spec: NumberSetting, raw: string) {
   >
     <div class="flex items-start justify-between gap-4 px-4 py-3.5">
       <div class="flex min-w-0 flex-col gap-1.5">
-        <span class="text-sm font-medium">
+        <span class="flex flex-wrap items-center gap-x-2 text-sm font-medium">
           {{ m.name }}
-          <span class="ml-1 text-xs font-normal text-muted-foreground"
+          <span class="text-xs font-normal text-muted-foreground"
             >{{ m.version }} · {{ m.publisher }}</span
           >
+          <Badge v-if="plugins.local[m.id]" variant="outline">Local</Badge>
         </span>
-        <p class="text-sm text-muted-foreground">{{ m.description }}</p>
-        <div class="flex flex-wrap gap-1">
+        <p v-if="m.description" class="text-sm text-muted-foreground">{{ m.description }}</p>
+        <p
+          v-if="plugins.local[m.id]"
+          class="truncate font-mono text-xs text-muted-foreground"
+          :title="plugins.local[m.id]"
+        >
+          {{ plugins.local[m.id] }}
+        </p>
+        <div v-if="m.permissions.length" class="flex flex-wrap gap-1">
           <Badge v-for="p in m.permissions" :key="p" variant="secondary">
             {{ PERMISSION_LABELS[p] }}
           </Badge>
         </div>
+        <p v-if="plugins.failures[m.id]" class="text-sm text-destructive">
+          {{ plugins.failures[m.id] }}
+        </p>
+        <p
+          v-else-if="plugins.status(m.id) in STATUS_TEXT"
+          class="flex items-center gap-2 text-sm text-destructive"
+        >
+          {{ STATUS_TEXT[plugins.status(m.id) as keyof typeof STATUS_TEXT] }}
+          <Button
+            v-if="plugins.status(m.id) === 'review'"
+            size="xs"
+            variant="outline"
+            @click="approving = m.id"
+          >
+            Review
+          </Button>
+        </p>
       </div>
       <Switch
         :model-value="!!plugins.enabled[m.id]"
+        :disabled="plugins.status(m.id) === 'incompatible'"
         :aria-label="`Enable ${m.name}`"
-        @update:model-value="plugins.setEnabled(m.id, $event).catch(reportError)"
+        @update:model-value="toggle(m.id, $event).catch(reportError)"
       />
     </div>
-    <template v-if="plugins.enabled[m.id]">
+    <template v-if="plugins.status(m.id) === 'on'">
       <label
         v-for="s in m.contributes.settings"
         :key="s.key"
@@ -71,5 +124,33 @@ function saveSetting(id: string, spec: NumberSetting, raw: string) {
         />
       </label>
     </template>
+    <div v-if="plugins.local[m.id]" class="flex justify-end gap-1 px-3 py-2">
+      <Button size="sm" variant="ghost" @click="reload(m.id).catch(reportError)">
+        <RotateCwIcon /> Reload
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        @click="plugins.removeLocal(plugins.local[m.id] ?? '').catch(reportError)"
+      >
+        <Trash2Icon /> Remove
+      </Button>
+    </div>
   </div>
+  <div
+    v-for="b in plugins.broken"
+    :key="b.path"
+    class="flex items-start justify-between gap-4 rounded-2xl border bg-card px-4 py-3.5"
+  >
+    <div class="flex min-w-0 flex-col gap-1">
+      <span class="truncate font-mono text-xs text-muted-foreground" :title="b.path">{{
+        b.path
+      }}</span>
+      <p class="text-sm text-destructive">{{ b.error }}</p>
+    </div>
+    <Button size="sm" variant="ghost" @click="plugins.removeLocal(b.path).catch(reportError)">
+      <Trash2Icon /> Remove
+    </Button>
+  </div>
+  <PluginAccessDialog v-model="approving" />
 </template>

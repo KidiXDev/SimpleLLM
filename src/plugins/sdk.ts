@@ -8,6 +8,7 @@ export type PluginPermission =
   | 'workspace:write'
   | 'process:exec'
   | 'web'
+  | 'chats:read'
 
 export interface NumberSetting {
   key: string
@@ -27,6 +28,8 @@ export interface PluginManifest {
   /** Compatible host API range. */
   host: string
   permissions: PluginPermission[]
+  /** Entry file of a local plugin, relative to its folder. */
+  main?: string
   contributes: {
     modes?: { id: string; label: string }[]
     settings?: NumberSetting[]
@@ -98,15 +101,31 @@ export interface ModeSpec {
   run(rt: RunContext): Promise<void>
 }
 
+export interface ChatSnapshot {
+  id: string
+  title: string
+  mode: string
+  messages: { id: string; role: 'user' | 'assistant'; content: string }[]
+}
+
 export interface CommandContext {
+  /** The chat a menu command was run on. Needs the chats:read permission. */
+  chat: ChatSnapshot | null
+  /** The message a message-menu command was run on. Needs the chats:read permission. */
+  message: ChatSnapshot['messages'][number] | null
   notify(message: string): void
+  copy(text: string): Promise<void>
   /** Opens a new chat in the given mode, such as 'chat' or a mode this plugin registered. */
   newChat(mode: string): Promise<void>
 }
 
+export type CommandMenu = 'palette' | 'chat' | 'message'
+
 export interface CommandSpec {
   id: string
   label: string
+  /** Where the command appears. Defaults to the command palette. */
+  menus?: CommandMenu[]
   run(context: CommandContext): Promise<void>
 }
 
@@ -118,7 +137,8 @@ export interface PluginContext {
 
 export interface Plugin {
   manifest: PluginManifest
-  activate(context: PluginContext): void
+  activate(context: PluginContext): void | Promise<void>
+  deactivate?(): void
 }
 
 export const definePlugin = (plugin: Plugin): Plugin => plugin

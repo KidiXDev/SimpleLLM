@@ -39,6 +39,7 @@ import {
 } from '@/components/ui/message'
 import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { usePluginActions } from '@/composables/usePluginActions'
 import type { Action } from '@/lib/actions'
 import { reportError } from '@/lib/notify'
 import { activeVariant, type Conversation, type Message as ChatMessage } from '@/lib/types'
@@ -59,6 +60,7 @@ const props = defineProps<{
 
 const chats = useChats()
 const router = useRouter()
+const pluginActions = usePluginActions()
 const { copy, copied } = useClipboard({ legacy: true })
 
 const variant = computed(() => activeVariant(props.message))
@@ -132,6 +134,7 @@ const actions = computed<Action[]>(() => {
     )
   }
   list.push({ label: 'Branch', icon: GitBranchIcon, disabled: busy.value, run: branch })
+  list.push(...pluginActions('message', props.conversation, props.message.id))
   list.push({
     label: 'Delete',
     icon: Trash2Icon,

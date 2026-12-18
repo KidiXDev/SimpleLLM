@@ -1,9 +1,12 @@
+import { invoke } from '@tauri-apps/api/core'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
+import { select } from '@/lib/db'
 import { localTime } from '@/plugins/example'
-import { definePlugin } from '@/plugins/sdk'
+import { definePlugin, type CommandContext, type PluginManifest } from '@/plugins/sdk'
 
+import { useChats } from './chats'
 import { usePlugins } from './plugins'
 
 vi.mock('@/lib/db', () => ({
@@ -12,20 +15,76 @@ vi.mock('@/lib/db', () => ({
   getSetting: vi.fn(async (_key: string, fallback: unknown) => fallback),
   setSetting: vi.fn(async () => {}),
 }))
+vi.mock('vue-sonner', () => ({ toast: vi.fn() }))
+
+const files: Record<string, string> = {}
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: vi.fn(async (cmd: string, args: { root: string; path: string }) => {
+    const content = files[`${args.root}/${args.path}`]
+    if (cmd !== 'ws_read' || content === undefined) throw new Error('No such file')
+    return { path: args.path, content, mtime: 1 }
+  }),
+}))
+
+const seen: (CommandContext['chat'] | null)[] = []
+// The real worker runtime is covered in worker.test.ts; here main.js is just the command label.
+vi.mock('@/plugins/host/worker', () => ({
+  workerPlugin: (manifest: PluginManifest, code: string) => ({
+    manifest,
+    activate(ctx: { commands: { register(c: unknown): void } }) {
+      ctx.commands.register({
+        id: 'hello',
+        label: code,
+        menus: ['chat'],
+        run: async (c: CommandContext) => void seen.push(c.chat),
+      })
+    },
+  }),
+}))
+
+function localFolder(path: string, manifest: object, code = 'Hello') {
+  files[`${path}/manifest.json`] = JSON.stringify({
+    id: 'local.hello',
+    name: 'Hello',
+    version: '1.0.0',
+    host: '^1.0.0',
+    permissions: ['chats:read'],
+    ...manifest,
+  })
+  files[`${path}/main.js`] = code
+}
+
+const testManifest = (id: string, extra: Partial<PluginManifest> = {}): PluginManifest => ({
+  id,
+  name: id,
+  description: '',
+  publisher: 'test',
+  version: '1.0.0',
+  host: '^1.0.0',
+  permissions: [],
+  contributes: {},
+  ...extra,
+})
 
 describe('plugin registry', () => {
-  beforeEach(() => setActivePinia(createPinia()))
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    seen.length = 0
+    for (const key of Object.keys(files)) delete files[key]
+    vi.mocked(select).mockResolvedValue([])
+  })
 
   it('registers contributions on enable and removes them on disable', async () => {
     const plugins = usePlugins()
     expect(Object.keys(plugins.commands)).toEqual([])
-    await plugins.setEnabled('simplellm.agent', true)
+    await plugins.setEnabled('simplellm.agent', true, true)
     await plugins.setEnabled('simplellm.example', true)
     expect(Object.keys(plugins.commands).toSorted()).toEqual([
       'simplellm.agent:new-chat',
       'simplellm.example:show-time',
     ])
     expect(plugins.tools['current_time']?.pluginId).toBe('simplellm.example')
+    expect(plugins.menuCommands('palette').map((c) => c.label)).toContain('New agent chat')
 
     await plugins.setEnabled('simplellm.example', false)
     expect(Object.keys(plugins.commands)).toEqual(['simplellm.agent:new-chat'])
@@ -33,37 +92,118 @@ describe('plugin registry', () => {
     expect(plugins.tools['read_file']).toBeDefined()
   })
 
-  it('refuses a plugin that takes a name another plugin owns', async () => {
+  it('needs approval for permissions, again when a new version asks for more', async () => {
     const plugins = usePlugins()
-    const clash = definePlugin({
-      manifest: {
-        id: 'test.clash',
-        name: 'Clash',
-        description: '',
-        publisher: 'test',
-        version: '1.0.0',
-        host: '^1.0.0',
-        permissions: [],
-        contributes: {},
-      },
-      activate(ctx) {
-        ctx.commands.register({ id: 'ok', label: 'Ok', run: async () => {} })
-        ctx.tools.register({
-          name: 'read_file',
-          description: '',
-          effect: 'none',
-          parameters: { type: 'object', properties: {} },
-          run: async () => '',
-        })
-      },
-    })
-    plugins.plugins.push(clash)
+    await expect(plugins.setEnabled('simplellm.agent', true)).rejects.toThrow('Approve access')
+    expect(plugins.status('simplellm.agent')).toBe('off')
+
+    vi.mocked(select).mockImplementation(async (sql: string) =>
+      sql.includes('plugin_state')
+        ? [{ id: 'simplellm.agent', enabled: 1, settings_json: '{}', granted_json: '["model"]' }]
+        : [],
+    )
+    await plugins.load()
+    expect(plugins.status('simplellm.agent')).toBe('review')
+    expect(plugins.agentEnabled).toBe(false)
+    expect(plugins.missing('simplellm.agent')).toContain('process:exec')
+
+    await plugins.setEnabled('simplellm.agent', true, true)
+    expect(plugins.status('simplellm.agent')).toBe('on')
+    expect(plugins.agentEnabled).toBe(true)
+  })
+
+  it('refuses plugins built for another host API or that take a name another plugin owns', async () => {
+    const plugins = usePlugins()
+    plugins.plugins.push(
+      definePlugin({ manifest: testManifest('test.future', { host: '^2.0.0' }), activate() {} }),
+      definePlugin({
+        manifest: testManifest('test.clash'),
+        activate(ctx) {
+          ctx.commands.register({ id: 'ok', label: 'Ok', run: async () => {} })
+          ctx.tools.register({
+            name: 'read_file',
+            description: '',
+            effect: 'none',
+            parameters: { type: 'object', properties: {} },
+            run: async () => '',
+          })
+        },
+      }),
+    )
+    expect(plugins.status('test.future')).toBe('incompatible')
+    await expect(plugins.setEnabled('test.future', true)).rejects.toThrow('needs a newer SimpleLLM')
+
     await expect(plugins.setEnabled('test.clash', true)).rejects.toThrow(
       'read_file is already registered by host',
     )
-    expect(plugins.enabled['test.clash']).toBeFalsy()
+    expect(plugins.status('test.clash')).toBe('failed')
     expect(plugins.commands['test.clash:ok']).toBeUndefined()
     expect(plugins.tools['read_file']?.pluginId).toBe('host')
+  })
+
+  it('loads, reloads and removes a plugin from a folder', async () => {
+    const plugins = usePlugins()
+    localFolder('/dev/hello', {})
+    const manifest = await plugins.addLocal('/dev/hello')
+    expect(manifest).toMatchObject({ id: 'local.hello', main: 'main.js', publisher: 'Local' })
+    expect(plugins.local['local.hello']).toBe('/dev/hello')
+    expect(plugins.status('local.hello')).toBe('off')
+    await expect(plugins.addLocal('/dev/hello')).rejects.toThrow('already installed')
+
+    await plugins.setEnabled('local.hello', true, true)
+    expect(plugins.menuCommands('chat')).toEqual([{ key: 'local.hello:hello', label: 'Hello' }])
+
+    localFolder('/dev/hello', {}, 'Hello again')
+    await plugins.reloadLocal('local.hello')
+    expect(plugins.menuCommands('chat')[0]?.label).toBe('Hello again')
+
+    await plugins.removeLocal('/dev/hello')
+    expect(plugins.byId('local.hello')).toBeUndefined()
+    expect(plugins.menuCommands('chat')).toEqual([])
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith('ws_read', {
+      root: '/dev/hello',
+      path: 'main.js',
+    })
+  })
+
+  it('keeps folders that fail to load listed with their error', async () => {
+    localFolder('/dev/bad', { permissions: ['root'] })
+    vi.mocked(select).mockImplementation(async (sql: string) =>
+      sql.includes('local_plugins') ? [{ path: '/dev/bad' }, { path: '/dev/missing' }] : [],
+    )
+    const plugins = usePlugins()
+    await plugins.load()
+    expect(plugins.broken).toEqual([
+      { path: '/dev/bad', error: 'Unknown permission: root' },
+      { path: '/dev/missing', error: 'No such file' },
+    ])
+    await plugins.removeLocal('/dev/bad')
+    expect(plugins.broken.map((b) => b.path)).toEqual(['/dev/missing'])
+  })
+
+  it('gives menu commands the chat only with the chats:read permission', async () => {
+    const plugins = usePlugins()
+    const chats = useChats()
+    const c = chats.create()
+    c.title = 'Trip'
+    chats.messages[c.id] = [{ id: 'm1', role: 'user', variants: [{ content: 'hi' }], active: 0 }]
+
+    localFolder('/dev/hello', {})
+    await plugins.addLocal('/dev/hello')
+    await plugins.setEnabled('local.hello', true, true)
+    await plugins.runCommand('local.hello:hello', vi.fn(), { conversation: c })
+    expect(seen[0]).toEqual({
+      id: c.id,
+      title: 'Trip',
+      mode: 'chat',
+      messages: [{ id: 'm1', role: 'user', content: 'hi' }],
+    })
+
+    localFolder('/dev/other', { id: 'local.other', permissions: [] })
+    await plugins.addLocal('/dev/other')
+    await plugins.setEnabled('local.other', true)
+    await plugins.runCommand('local.other:hello', vi.fn(), { conversation: c })
+    expect(seen[1]).toBeNull()
   })
 
   it('formats the example plugin time with its offset', () => {

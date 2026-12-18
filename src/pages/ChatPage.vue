@@ -19,6 +19,7 @@ import ModelPicker from '@/components/chat/ModelPicker.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import Mascot from '@/components/pet/Mascot.vue'
 import Segmented from '@/components/Segmented.vue'
+import PluginAccessDialog from '@/components/settings/PluginAccessDialog.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -120,8 +121,13 @@ const agentPlugin = computed(() =>
   plugins.plugins.find((p) => p.manifest.contributes.modes?.some((m) => m.id === 'agent')),
 )
 
+const approving = ref<string | null>(null)
+
 async function enableAgent() {
-  if (agentPlugin.value) await plugins.setEnabled(agentPlugin.value.manifest.id, true)
+  const id = agentPlugin.value?.manifest.id
+  if (!id) return
+  if (plugins.missing(id).length) approving.value = id
+  else await plugins.setEnabled(id, true)
 }
 const showModes = computed(
   () =>
@@ -366,6 +372,7 @@ const pickerModel = computed(() => {
           />
         </template>
       </Composer>
+      <PluginAccessDialog v-model="approving" />
     </div>
   </div>
 </template>
