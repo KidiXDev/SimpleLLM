@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  ArchiveIcon,
   DownloadIcon,
   DramaIcon,
   EllipsisIcon,
@@ -105,7 +106,7 @@ const groups = computed(() => {
     ? chats.sorted.filter(
         (c) => !c.private && (c.title.toLowerCase().includes(q) || messageMatches.value.has(c.id)),
       )
-    : chats.sorted.filter((c) => !c.projectId)
+    : chats.sorted.filter((c) => !c.archived && !c.projectId)
   const today = new Date().setHours(0, 0, 0, 0)
   const buckets = [
     { label: 'Pinned', items: [] as Conversation[] },
@@ -166,6 +167,11 @@ function chatActions(c: Conversation): Action[] {
       ? []
       : [
           { label: 'Move to project', icon: FolderInputIcon, run: () => (moving.value = c) },
+          {
+            label: c.archived ? 'Unarchive' : 'Archive',
+            icon: ArchiveIcon,
+            run: () => chats.setFlags(c, { archived: !c.archived }),
+          },
           { label: 'Export', icon: DownloadIcon, run: () => exportConversation(c) },
         ]),
     deletion.action(c),

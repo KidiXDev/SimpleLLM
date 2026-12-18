@@ -30,6 +30,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import MochiPet from '@/components/pet/MochiPet.vue'
 import PixelPet from '@/components/pet/PixelPet.vue'
 import Segmented from '@/components/Segmented.vue'
+import ArchivedChats from '@/components/settings/ArchivedChats.vue'
 import ProviderDialog from '@/components/settings/ProviderDialog.vue'
 import WorkspacesSection from '@/components/settings/WorkspacesSection.vue'
 import {
@@ -443,6 +444,7 @@ const restore = () => runRestore().catch(reportError)
                 </div>
                 <p class="px-1 text-xs text-muted-foreground">API keys are not included.</p>
               </div>
+              <ArchivedChats />
             </template>
 
             <template v-else>
