@@ -2,12 +2,15 @@
 
 Local-first desktop client for OpenAI-compatible LLM APIs. Tauri 2 + Vue 3 + shadcn-vue.
 
-- Streaming chat with swipes, edit, continue, reasoning display, image attachments, presets
+- Streaming chat with swipes, edit, continue, branch, reasoning display, image and text file attachments
+- Workspaces: saved model setups with system prompt, parameters, web search and image support
+- Projects: chat folders with shared instructions and text files that every chat in them sees
+- Prompt library: saved prompts inserted by typing `/` in the message box
 - Web search through Firecrawl via tool calling
 - Roleplay with character cards: V1, V2, V3 (PNG, JSON, CHARX), lorebooks, personas
 - Private chats that are never written to disk
 - Context limit that drops the oldest messages to fit, and token usage per reply
-- Pinned chats, search across message text, command palette (Ctrl+K)
+- Pinned and archived chats, search across message text, command palette (Ctrl+K)
 - Chat import (SimpleLLM JSON or SillyTavern JSONL), zip backup and restore
 - Data in local SQLite; API keys in the OS keychain
 
