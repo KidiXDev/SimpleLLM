@@ -25,13 +25,15 @@ import {
   TraceLine,
   TraceTitle,
 } from '@/components/ui/trace'
+import { hostname, openExternal } from '@/lib/links'
 import { reportError } from '@/lib/notify'
+import { parseSources, WEB_SEARCH } from '@/lib/tools'
 import type { AgentRun, Conversation, Permission, RunItem, ToolItem } from '@/lib/types'
 import { useChats } from '@/stores/chats'
 import { usePlugins } from '@/stores/plugins'
 
 import ApprovalCard from './ApprovalCard.vue'
-import { toolInfo } from './toolInfo'
+import { parseArgs, toolInfo } from './toolInfo'
 
 const props = defineProps<{
   conversation: Conversation
@@ -76,6 +78,19 @@ const STOPPED: Partial<Record<AgentRun['status'], string>> = {
   stopped: 'Stopped',
   interrupted: 'Interrupted',
 }
+
+const sources = computed(() => {
+  const found = new Map<string, string>()
+  for (const item of props.run.items) {
+    if (item.type !== 'tool' || item.status !== 'done') continue
+    if (item.name === WEB_SEARCH) {
+      for (const s of parseSources(item.result)) found.set(s.url, s.title || found.get(s.url) || '')
+    }
+    const url = item.name === 'web_fetch' ? parseArgs(item.args)['url'] : undefined
+    if (typeof url === 'string') found.set(url, found.get(url) ?? '')
+  }
+  return [...found].map(([url, title]) => ({ url, title }))
+})
 
 const MAX_LISTED_FILES = 20
 const revertOpen = ref(false)
@@ -183,6 +198,18 @@ async function approvePlan(permission: Permission) {
     <span v-if="STOPPED[run.status]" class="text-sm text-muted-foreground">{{
       STOPPED[run.status]
     }}</span>
+
+    <ul v-if="sources.length && !streaming" class="flex flex-wrap gap-1.5" aria-label="Sources">
+      <li v-for="s in sources" :key="s.url" class="min-w-0">
+        <a
+          :href="s.url"
+          :title="s.url"
+          class="block max-w-64 truncate rounded-full border px-2.5 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+          @click.prevent="openExternal(s.url)"
+          >{{ s.title || hostname(s.url) }}</a
+        >
+      </li>
+    </ul>
 
     <div
       v-if="changes.length && !streaming"

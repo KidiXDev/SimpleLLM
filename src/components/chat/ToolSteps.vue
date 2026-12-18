@@ -11,7 +11,7 @@ import {
   TraceLine,
   TraceTitle,
 } from '@/components/ui/trace'
-import { openExternal } from '@/lib/links'
+import { hostname as host, openExternal } from '@/lib/links'
 import { parseSources, WEB_SEARCH } from '@/lib/tools'
 import type { ToolStep } from '@/lib/types'
 
@@ -26,13 +26,6 @@ function query(step: ToolStep): string {
 }
 
 const failed = (step: ToolStep) => step.result?.startsWith('{"error"') ?? false
-function host(url: string): string {
-  try {
-    return new URL(url).hostname
-  } catch {
-    return url
-  }
-}
 </script>
 
 <template>
