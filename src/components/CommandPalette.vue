@@ -5,6 +5,7 @@ import {
   GhostIcon,
   MessageSquareIcon,
   PinIcon,
+  PuzzleIcon,
   SettingsIcon,
   SquarePenIcon,
   UsersIcon,
@@ -12,6 +13,7 @@ import {
 import { useEventListener } from '@vueuse/core'
 import { computed, ref, type Component } from 'vue'
 import { useRouter } from 'vue-router'
+import { toast } from 'vue-sonner'
 
 import {
   CommandDialog,
@@ -25,12 +27,15 @@ import {
 } from '@/components/ui/command'
 import { importChats } from '@/lib/exports'
 import { reportError } from '@/lib/notify'
+import type { ChatMode } from '@/lib/types'
 import { useCharacters } from '@/stores/characters'
 import { useChats } from '@/stores/chats'
+import { usePlugins } from '@/stores/plugins'
 
 const router = useRouter()
 const chats = useChats()
 const characters = useCharacters()
+const plugins = usePlugins()
 const open = ref(false)
 
 useEventListener('keydown', (event: KeyboardEvent) => {
@@ -69,6 +74,22 @@ const actions: Command[] = [
   { id: 'settings', label: 'Settings', icon: SettingsIcon, run: () => go('/settings') },
 ]
 
+const pluginCommands = computed(() =>
+  Object.entries(plugins.commands).map(([id, { spec }]) => ({
+    id,
+    label: spec.label,
+    icon: PuzzleIcon,
+    run: () =>
+      spec.run({
+        notify: (message) => void toast(message),
+        newChat: async (mode) => {
+          if (mode !== 'chat' && !(mode in plugins.modes)) throw new Error(`Unknown mode: ${mode}`)
+          await go(`/c/${chats.create({ mode: mode as ChatMode }).id}`)
+        },
+      }),
+  })),
+)
+
 const savedChats = computed(() =>
   chats.sorted.filter((c) => !c.private).toSorted((a, b) => Number(b.pinned) - Number(a.pinned)),
 )
@@ -94,7 +115,7 @@ function startRoleplay(characterId: string) {
       <CommandEmpty>No results</CommandEmpty>
       <CommandGroup heading="Actions">
         <CommandItem
-          v-for="a in actions"
+          v-for="a in [...actions, ...pluginCommands]"
           :key="a.id"
           :value="`action:${a.id}`"
           @select="run(a.run)"

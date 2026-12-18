@@ -13,7 +13,7 @@ import {
   type ToolItem,
   type Variant,
 } from '@/lib/types'
-import type { RunContext, ToolCall, ToolOutcome } from '@/plugins/sdk'
+import type { RunContext, ToolCall, ToolContext, ToolOutcome } from '@/plugins/sdk'
 import { HOST, usePlugins } from '@/stores/plugins'
 import { useSettings } from '@/stores/settings'
 
@@ -24,7 +24,7 @@ import {
   validateArgs,
   type PermissionRequest,
 } from './policy'
-import { readText, type HostToolSpec } from './tools'
+import { readText, type HostToolContext, type HostToolSpec } from './tools'
 
 export interface RunInput {
   conversation: Conversation
@@ -117,9 +117,10 @@ export async function runMode(input: RunInput): Promise<void> {
 
   const available = () =>
     Object.values(plugins.tools).filter(({ pluginId, spec }) => {
-      if (pluginId !== HOST && pluginId !== mode.pluginId) return false
+      // Host tools act for the mode's plugin; other tools need their own plugin's permission.
+      const owner = pluginId === HOST ? manifest : plugins.byId(pluginId)?.manifest
       const needed = REQUIRED_PERMISSION[spec.effect]
-      if (needed && !manifest.permissions.includes(needed)) return false
+      if (!owner || (needed && !owner.permissions.includes(needed))) return false
       if (spec.name === WEB_SEARCH && !search) return false
       return offered(permission(), spec.effect)
     })
@@ -210,17 +211,17 @@ export async function runMode(input: RunInput): Promise<void> {
       item.status = 'running'
     }
     try {
-      const result = await entry.spec.run(parsed.value, {
+      const base: ToolContext = {
         root,
         signal,
-        callId: item.id,
-        reads,
-        timeout,
-        search,
         output: (chunk) => (item.result = (item.result ?? '') + chunk),
         todos: (list) => (run.todos = list),
         plan: (markdown) => (run.plan = markdown),
-      })
+      }
+      // Plugin tools get only the public context: no read tracking or search API key.
+      const context =
+        entry.pluginId === HOST ? { ...base, callId: item.id, reads, timeout, search } : base
+      const result = await entry.spec.run(parsed.value, context as HostToolContext)
       return { status: 'done', result: cap(result) }
     } catch (e) {
       if (signal.aborted) throw e

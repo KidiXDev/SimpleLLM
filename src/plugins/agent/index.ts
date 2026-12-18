@@ -42,6 +42,11 @@ export default definePlugin({
   },
   activate(ctx) {
     ctx.modes.register({ id: 'agent', run: runAgent })
+    ctx.commands.register({
+      id: 'new-chat',
+      label: 'New agent chat',
+      run: (command) => command.newChat('agent'),
+    })
     ctx.tools.register({
       name: UPDATE_TODOS,
       description: 'Replace the todo list shown to the user. Keep exactly one item active.',

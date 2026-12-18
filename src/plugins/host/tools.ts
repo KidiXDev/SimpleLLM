@@ -8,7 +8,7 @@ import { isSensitive, replaceText } from './edit'
 import type { PermissionRequest } from './policy'
 import { analyzeCommand, isOutside } from './shell'
 
-interface HostToolContext extends ToolContext {
+export interface HostToolContext extends ToolContext {
   callId: string
   /** Paths read in this run, with the mtime they had, so writes can detect outside edits. */
   reads: Map<string, number>

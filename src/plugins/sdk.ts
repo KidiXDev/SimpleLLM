@@ -98,9 +98,22 @@ export interface ModeSpec {
   run(rt: RunContext): Promise<void>
 }
 
+export interface CommandContext {
+  notify(message: string): void
+  /** Opens a new chat in the given mode, such as 'chat' or a mode this plugin registered. */
+  newChat(mode: string): Promise<void>
+}
+
+export interface CommandSpec {
+  id: string
+  label: string
+  run(context: CommandContext): Promise<void>
+}
+
 export interface PluginContext {
   modes: { register(mode: ModeSpec): void }
   tools: { register(tool: ToolSpec): void }
+  commands: { register(command: CommandSpec): void }
 }
 
 export interface Plugin {

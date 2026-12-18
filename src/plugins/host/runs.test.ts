@@ -282,6 +282,31 @@ describe('agent runs', () => {
     expect(lastRun(chats, c.id)?.run?.status).toBe('done')
   })
 
+  it('offers tools from other enabled plugins without host-only context', async () => {
+    script([{ calls: [{ name: 'current_time', args: {} }] }])
+    const { chats, plugins, c } = await agentChat('manual')
+    await chats.send(c, 'what time is it')
+    expect(offeredTools(0)).not.toContain('current_time')
+    expect(toolItems(chats, c.id)[0]).toMatchObject({ status: 'error' })
+
+    await plugins.setEnabled('simplellm.example', true)
+    const tool = plugins.tools['current_time']?.spec
+    if (!tool) throw new Error('current_time is not registered')
+    const spy = vi.spyOn(tool, 'run')
+    script([{ calls: [{ name: 'current_time', args: {} }] }])
+    await chats.send(c, 'and now')
+    expect(offeredTools(0)).toContain('current_time')
+    expect(plugins.pending).toEqual({})
+    expect(toolItems(chats, c.id)[0]?.status).toBe('done')
+    expect(Object.keys(spy.mock.calls[0]?.[1] ?? {}).toSorted()).toEqual([
+      'output',
+      'plan',
+      'root',
+      'signal',
+      'todos',
+    ])
+  })
+
   it('stops a run that is waiting for approval', async () => {
     script([{ calls: [{ name: 'write_file', args: { path: 'a', content: '' } }] }])
     const { chats, plugins, c } = await agentChat('manual')

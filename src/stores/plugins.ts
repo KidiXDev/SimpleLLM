@@ -4,8 +4,9 @@ import { computed, markRaw, ref } from 'vue'
 import { execute, select } from '@/lib/db'
 import { newId, type Conversation } from '@/lib/types'
 import agent from '@/plugins/agent'
+import example from '@/plugins/example'
 import { HOST_TOOLS, type HostToolSpec } from '@/plugins/host/tools'
-import type { ModeSpec, Plugin } from '@/plugins/sdk'
+import type { CommandSpec, ModeSpec, Plugin } from '@/plugins/sdk'
 
 import { useChats } from './chats'
 
@@ -23,7 +24,7 @@ interface Registered<T> {
   spec: T
 }
 
-const BUILTIN: Plugin[] = [agent]
+const BUILTIN: Plugin[] = [agent, example]
 
 export const usePlugins = defineStore('plugins', () => {
   const plugins = BUILTIN.map((p) => markRaw(p))
@@ -33,6 +34,7 @@ export const usePlugins = defineStore('plugins', () => {
   const tools = ref<Record<string, Registered<HostToolSpec>>>(
     Object.fromEntries(HOST_TOOLS.map((t) => [t.name, markRaw({ pluginId: HOST, spec: t })])),
   )
+  const commands = ref<Record<string, Registered<CommandSpec>>>({})
   const pending = ref<Record<string, (reply: Reply) => void>>({})
   const rules = ref<Record<string, string[]>>({})
 
@@ -41,10 +43,21 @@ export const usePlugins = defineStore('plugins', () => {
 
   function activate(plugin: Plugin) {
     const pluginId = plugin.manifest.id
-    plugin.activate({
-      modes: { register: (spec) => void (modes.value[spec.id] = markRaw({ pluginId, spec })) },
-      tools: { register: (spec) => void (tools.value[spec.name] = markRaw({ pluginId, spec })) },
-    })
+    const claim = <T>(registry: Record<string, Registered<T>>, key: string, spec: T) => {
+      const owner = registry[key]?.pluginId
+      if (owner && owner !== pluginId) throw new Error(`${key} is already registered by ${owner}`)
+      registry[key] = markRaw({ pluginId, spec })
+    }
+    try {
+      plugin.activate({
+        modes: { register: (spec) => claim(modes.value, spec.id, spec) },
+        tools: { register: (spec) => claim(tools.value, spec.name, spec) },
+        commands: { register: (spec) => claim(commands.value, `${pluginId}:${spec.id}`, spec) },
+      })
+    } catch (e) {
+      deactivate(pluginId)
+      throw e
+    }
   }
 
   function deactivate(pluginId: string) {
@@ -52,8 +65,11 @@ export const usePlugins = defineStore('plugins', () => {
     const chats = useChats()
     for (const c of chats.conversations) if (stopped.includes(c.mode)) chats.stop(c.id)
     for (const id of stopped) delete modes.value[id]
-    for (const [name, t] of Object.entries(tools.value)) {
-      if (t.pluginId === pluginId) delete tools.value[name]
+    const registries: Record<string, Registered<unknown>>[] = [tools.value, commands.value]
+    for (const registry of registries) {
+      for (const [key, entry] of Object.entries(registry)) {
+        if (entry.pluginId === pluginId) delete registry[key]
+      }
     }
   }
 
@@ -65,7 +81,14 @@ export const usePlugins = defineStore('plugins', () => {
       enabled.value[r.id] = r.enabled === 1
       config.value[r.id] = JSON.parse(r.settings_json) as Record<string, number>
     }
-    for (const p of plugins) if (enabled.value[p.manifest.id]) activate(p)
+    for (const p of plugins) {
+      if (!enabled.value[p.manifest.id]) continue
+      try {
+        activate(p)
+      } catch (e) {
+        console.error(`Plugin ${p.manifest.id} failed to start`, e)
+      }
+    }
   }
 
   async function saveState(id: string) {
@@ -79,9 +102,9 @@ export const usePlugins = defineStore('plugins', () => {
   async function setEnabled(id: string, on: boolean) {
     const plugin = byId(id)
     if (!plugin || !!enabled.value[id] === on) return
-    enabled.value[id] = on
     if (on) activate(plugin)
     else deactivate(id)
+    enabled.value[id] = on
     await saveState(id)
   }
 
@@ -146,6 +169,7 @@ export const usePlugins = defineStore('plugins', () => {
     enabled,
     modes,
     tools,
+    commands,
     pending,
     agentEnabled,
     byId,
