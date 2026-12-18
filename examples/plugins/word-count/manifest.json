@@ -1,0 +1,10 @@
+{
+  "id": "example.word-count",
+  "name": "Word Count",
+  "description": "Counts words in messages and copies chats as Markdown.",
+  "publisher": "Example",
+  "version": "1.0.0",
+  "host": "^1.0.0",
+  "permissions": ["chats:read"],
+  "main": "main.js"
+}
