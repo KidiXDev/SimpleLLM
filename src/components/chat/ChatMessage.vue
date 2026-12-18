@@ -5,6 +5,7 @@ import {
   ChevronRightIcon,
   CopyIcon,
   FastForwardIcon,
+  GitBranchIcon,
   PencilIcon,
   RefreshCwIcon,
   TextSelectIcon,
@@ -12,6 +13,7 @@ import {
 } from '@lucide/vue'
 import { useClipboard } from '@vueuse/core'
 import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
 
 import ContextActions from '@/components/ContextActions.vue'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
@@ -27,6 +29,7 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { Action } from '@/lib/actions'
+import { reportError } from '@/lib/notify'
 import { activeVariant, type Conversation, type Message as ChatMessage } from '@/lib/types'
 import { useChats } from '@/stores/chats'
 
@@ -44,6 +47,7 @@ const props = defineProps<{
 }>()
 
 const chats = useChats()
+const router = useRouter()
 const { copy, copied } = useClipboard({ legacy: true })
 
 const variant = computed(() => activeVariant(props.message))
@@ -74,6 +78,11 @@ function startEdit() {
 async function saveEdit() {
   await chats.edit(props.conversation, props.message.id, draft.value)
   editing.value = false
+}
+
+async function branch() {
+  const branched = await chats.fork(props.conversation, props.message.id)
+  if (branched) await router.push(`/c/${branched.id}`)
 }
 
 const selection = ref('')
@@ -108,6 +117,7 @@ const actions = computed<Action[]>(() => {
       },
     )
   }
+  list.push({ label: 'Branch', icon: GitBranchIcon, disabled: busy.value, run: branch })
   list.push({
     label: 'Delete',
     icon: Trash2Icon,
@@ -266,6 +276,20 @@ const run = (action: Promise<unknown>) => {
               <TooltipContent>Continue</TooltipContent>
             </Tooltip>
           </template>
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label="Branch"
+                :disabled="busy"
+                @click="branch().catch(reportError)"
+              >
+                <GitBranchIcon />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Branch</TooltipContent>
+          </Tooltip>
           <Tooltip>
             <TooltipTrigger as-child>
               <Button

@@ -132,6 +132,19 @@ describe('chats store', () => {
     expect(c.params).not.toBe(settings.workspaces[0]?.params)
   })
 
+  it('forks a chat up to the chosen message', async () => {
+    const chats = useChats()
+    const c = chats.create()
+    await chats.send(c, 'one')
+    await chats.send(c, 'two')
+    const [first, firstReply] = chats.messages[c.id] ?? []
+    const copy = await chats.fork(c, firstReply?.id ?? '')
+    const copied = chats.messages[copy?.id ?? ''] ?? []
+    expect(copied.map((m) => m.variants[0]?.content)).toEqual(['one', 'Hello!'])
+    expect(copied[0]?.id).not.toBe(first?.id)
+    expect(copy?.id).not.toBe(c.id)
+  })
+
   it('stops after three search rounds even if the provider keeps requesting tools', async () => {
     const stream = vi.mocked(streamChat)
     stream.mockClear()

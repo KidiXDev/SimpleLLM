@@ -26,6 +26,8 @@ const MAX_TOOL_ROUNDS = 3
 const DEFAULT_REPLY_TOKENS = 1024
 const NEW_TITLE = 'New chat'
 
+const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+
 interface ConversationRow {
   id: string
   title: string
@@ -441,6 +443,25 @@ export const useChats = defineStore('chats', () => {
     if (persisted.has(c.id)) await saveConversation(c)
   }
 
+  async function fork(c: Conversation, messageId: string): Promise<Conversation | undefined> {
+    const list = await loadMessages(c.id)
+    const end = list.findIndex((m) => m.id === messageId)
+    if (end === -1) return undefined
+    const now = Date.now()
+    const copy: Conversation = {
+      ...clone(c),
+      id: newId(),
+      pinned: false,
+      archived: false,
+      createdAt: now,
+      updatedAt: now,
+    }
+    conversations.value.push(copy)
+    messages.value[copy.id] = list.slice(0, end + 1).map((m) => ({ ...clone(m), id: newId() }))
+    await ensurePersisted(copy)
+    return copy
+  }
+
   return {
     conversations,
     sorted,
@@ -468,5 +489,6 @@ export const useChats = defineStore('chats', () => {
     searchMessages,
     importChat,
     setFlags,
+    fork,
   }
 })
