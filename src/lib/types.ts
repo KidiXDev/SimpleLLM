@@ -104,6 +104,12 @@ export interface ProjectFile {
   content: string
 }
 
+export interface SavedPrompt {
+  id: string
+  command: string
+  content: string
+}
+
 export const activeVariant = (m: Message): Variant => m.variants[m.active] ?? { content: '' }
 
 export const newId = (): string => crypto.randomUUID()

@@ -12,6 +12,7 @@ import {
   type Params,
   type Persona,
   type Provider,
+  type SavedPrompt,
   type Workspace,
 } from '@/lib/types'
 
@@ -71,6 +72,7 @@ export const useSettings = defineStore('settings', () => {
   const providers = ref<Provider[]>([])
   const personas = ref<Persona[]>([])
   const workspaces = ref<Workspace[]>([])
+  const prompts = ref<SavedPrompt[]>([])
   const prefs = ref<Prefs>({ ...DEFAULT_PREFS })
   const hasFirecrawlKey = ref(false)
 
@@ -116,6 +118,9 @@ export const useSettings = defineStore('settings', () => {
       webSearch: r.web_search === 1,
       vision: r.vision === 1,
     }))
+    prompts.value = await select<SavedPrompt>(
+      'SELECT id, command, content FROM prompts ORDER BY command',
+    )
     prefs.value = { ...DEFAULT_PREFS, ...(await getSetting<Partial<Prefs>>('prefs', {})) }
     hasFirecrawlKey.value = Boolean(await getSecret(FIRECRAWL_KEY).catch(() => null))
   }
@@ -234,10 +239,26 @@ export const useSettings = defineStore('settings', () => {
     workspaces.value = workspaces.value.filter((w) => w.id !== id)
   }
 
+  async function savePrompt(prompt: SavedPrompt) {
+    await execute(
+      `INSERT INTO prompts (id, command, content, created_at) VALUES ($1, $2, $3, $4)
+       ON CONFLICT(id) DO UPDATE SET command = excluded.command, content = excluded.content`,
+      [prompt.id, prompt.command, prompt.content, Date.now()],
+    )
+    upsert(prompts.value, prompt)
+    prompts.value.sort((a, b) => a.command.localeCompare(b.command))
+  }
+
+  async function removePrompt(id: string) {
+    await execute('DELETE FROM prompts WHERE id = $1', [id])
+    prompts.value = prompts.value.filter((p) => p.id !== id)
+  }
+
   return {
     providers,
     personas,
     workspaces,
+    prompts,
     prefs,
     hasFirecrawlKey,
     defaultProvider,
@@ -257,5 +278,7 @@ export const useSettings = defineStore('settings', () => {
     removePersona,
     saveWorkspace,
     removeWorkspace,
+    savePrompt,
+    removePrompt,
   }
 })
