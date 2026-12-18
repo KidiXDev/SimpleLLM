@@ -32,6 +32,7 @@ module.exports = {
   activate(context) {
     context.tools.register({ name, description, effect, parameters, run(args, tool) {} })
     context.commands.register({ id, label, menus, run(command) {} })
+    context.views.register({ id, title, html, onMessage(message, view) {} })
   },
 }
 ```
@@ -40,6 +41,8 @@ module.exports = {
 
 **Commands** appear in the places listed in `menus`: `palette` (the default, Ctrl+K), `chat` (a chat's menu) and `message` (a message's menu). `command` has `chat`, `message`, `notify(text)`, `copy(text)` and `newChat(mode)`.
 
+**Views** are pages listed in the sidebar and the command palette. `html` is the page body. Its scripts send messages with `simplellm.post(message)` and receive them with `simplellm.onMessage(handler)`. The plugin answers with `view.post(message)` while it handles a message. The page can use the app's colors through CSS variables such as `--background`, `--foreground`, `--muted-foreground`, `--primary`, `--border` and `--radius`.
+
 ## Limits
 
-Plugins run in a Web Worker. They have no access to the page, the network, files or the app's storage, and reach the app only through the API above. Local plugins cannot add chat modes or settings yet.
+Plugins run in a Web Worker. They have no access to the page, the network, files or the app's storage, and reach the app only through the API above. Views run in a sandboxed frame with the same limits: inline scripts, styles and `data:` images only. Local plugins cannot add chat modes or settings yet.
