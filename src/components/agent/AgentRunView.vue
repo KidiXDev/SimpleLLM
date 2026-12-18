@@ -47,10 +47,15 @@ const plugins = usePlugins()
 type Segment =
   | { kind: 'text' | 'reasoning'; item: Extract<RunItem, { type: 'text' | 'reasoning' }> }
   | { kind: 'tools'; id: string; items: ToolItem[] }
+  | { kind: 'summary'; id: string }
 
 const segments = computed(() => {
   const out: Segment[] = []
+  const summarized = props.run.summary ? (props.run.summaryTurn ?? -1) : Infinity
   for (const item of props.run.items) {
+    if (item.turn > summarized && !out.some((s) => s.kind === 'summary')) {
+      out.push({ kind: 'summary', id: 'summary' })
+    }
     if (item.type !== 'tool') {
       if (item.text.trim()) out.push({ kind: item.type, item })
       continue
@@ -107,12 +112,17 @@ async function approvePlan(permission: Permission) {
       </li>
     </ul>
 
-    <template
-      v-for="segment in segments"
-      :key="segment.kind === 'tools' ? segment.id : segment.item.id"
-    >
+    <template v-for="segment in segments" :key="'id' in segment ? segment.id : segment.item.id">
+      <p
+        v-if="segment.kind === 'summary'"
+        class="flex items-center gap-3 text-xs text-muted-foreground"
+      >
+        <span class="h-px flex-1 bg-border" />Context summarized<span
+          class="h-px flex-1 bg-border"
+        />
+      </p>
       <Markdown
-        v-if="segment.kind === 'text'"
+        v-else-if="segment.kind === 'text'"
         :value="segment.item.text"
         :streaming="streaming && segment.item === lastItem"
       />

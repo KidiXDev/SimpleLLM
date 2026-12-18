@@ -2,7 +2,14 @@ import { invoke } from '@tauri-apps/api/core'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { streamChat, type ChatBody, type StreamEvent, type StreamResult } from '@/lib/openai'
+import {
+  completeChat,
+  streamChat,
+  type ChatBody,
+  type StreamEvent,
+  type StreamResult,
+} from '@/lib/openai'
+import { SUMMARY_PREFIX } from '@/lib/prompt'
 import { activeVariant, type Permission, type ToolItem } from '@/lib/types'
 import { useChats } from '@/stores/chats'
 import { usePlugins } from '@/stores/plugins'
@@ -50,7 +57,7 @@ vi.mock('@tauri-apps/api/core', () => ({
   Channel: vi.fn(),
 }))
 
-type Turn = { text?: string; calls?: { name: string; args: object }[] }
+type Turn = { text?: string; calls?: { name: string; args: object }[]; prompt?: number }
 
 const bodies: ChatBody[] = []
 
@@ -69,7 +76,7 @@ function script(turns: Turn[]) {
           function: { name: c.name, arguments: JSON.stringify(c.args) },
         })),
         finishReason: turn.calls ? 'tool_calls' : 'stop',
-        usage: null,
+        usage: turn.prompt ? { prompt: turn.prompt, completion: 1 } : null,
       }
     },
   )
@@ -305,6 +312,32 @@ describe('agent runs', () => {
       'signal',
       'todos',
     ])
+  })
+
+  it('summarizes earlier turns when the context gets close to the limit', async () => {
+    vi.mocked(completeChat).mockResolvedValueOnce('Read src/a.ts; it has one line.')
+    script([
+      { calls: [{ name: 'read_file', args: { path: 'src/a.ts' } }], prompt: 30_000 },
+      { calls: [{ name: 'list_dir', args: {} }] },
+      { text: 'All done' },
+    ])
+    const { chats, c } = await agentChat('auto')
+    await chats.send(c, 'look around')
+
+    const run = lastRun(chats, c.id)?.run
+    expect(run).toMatchObject({ summary: 'Read src/a.ts; it has one line.', summaryTurn: 1 })
+    const request = vi
+      .mocked(completeChat)
+      .mock.calls.map(([, body]) => body.messages[0]?.content)
+      .find((content) => typeof content === 'string' && content.includes('[call '))
+    expect(request).toContain('[call read_file]')
+    expect(request).toContain('1\tone')
+    const sent = bodies[2]?.messages ?? []
+    expect(sent.some((m) => m.content === `${SUMMARY_PREFIX}Read src/a.ts; it has one line.`)).toBe(
+      true,
+    )
+    expect(sent.some((m) => m.role === 'tool')).toBe(false)
+    expect(lastRun(chats, c.id)?.content).toBe('All done')
   })
 
   it('stops a run that is waiting for approval', async () => {

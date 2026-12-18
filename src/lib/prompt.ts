@@ -28,9 +28,15 @@ export const DEFAULT_ROLEPLAY_PROMPT =
 
 const userName = (ctx: PromptContext) => ctx.persona?.name || 'User'
 
+export const SUMMARY_PREFIX = 'Summary of my work on this task so far:\n\n'
+
 function expandRun(run: AgentRun): ApiMessage[] {
-  const out: ApiMessage[] = []
+  const out: ApiMessage[] = run.summary
+    ? [{ role: 'assistant', content: SUMMARY_PREFIX + run.summary }]
+    : []
+  const summarized = run.summaryTurn ?? -1
   for (const turn of new Set(run.items.map((i) => i.turn))) {
+    if (turn <= summarized) continue
     const items = run.items.filter((i) => i.turn === turn)
     const text = items.map((i) => (i.type === 'text' ? i.text : '')).join('')
     const steps = items.filter((i) => i.type === 'tool')
@@ -122,7 +128,7 @@ const CHARS_PER_TOKEN = 4
 const IMAGE_TOKENS = 1000
 const MESSAGE_OVERHEAD_TOKENS = 4
 
-function estimateTokens(messages: ApiMessage[]): number {
+export function estimateTokens(messages: ApiMessage[]): number {
   let chars = 0
   let tokens = 0
   for (const m of messages) {

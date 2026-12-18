@@ -1,8 +1,15 @@
 import { invoke } from '@tauri-apps/api/core'
 
 import { errorText } from '@/lib/notify'
-import { streamChat, type Endpoint, type StreamEvent, type ToolDef } from '@/lib/openai'
-import { buildMessages, fitToolResults, type PromptContext } from '@/lib/prompt'
+import {
+  completeChat,
+  streamChat,
+  type ApiMessage,
+  type Endpoint,
+  type StreamEvent,
+  type ToolDef,
+} from '@/lib/openai'
+import { buildMessages, estimateTokens, fitToolResults, type PromptContext } from '@/lib/prompt'
 import { WEB_SEARCH } from '@/lib/tools'
 import {
   newId,
@@ -40,6 +47,29 @@ export interface RunInput {
 const HARD_STEP_LIMIT = 200
 const MAX_RESULT_CHARS = 30_000
 const REPEAT_LIMIT = 3
+const COMPACT_AT = 0.8
+const MIN_TURNS_TO_COMPACT = 2
+const MAX_TRANSCRIPT_RESULT = 2_000
+const SUMMARY_REQUEST =
+  "The transcript above is about to be cut to save context. Write a summary that lets you continue the task without it: the user's request and constraints, what you did, files read and changed with key details, commands run and their outcome, decisions made, open problems, and the next steps. Be concise but keep every detail needed to continue. Reply with the summary only."
+
+/** Plain-text transcript, so summarizing works with providers that reject tool messages without tools. */
+function transcript(messages: ApiMessage[]): string {
+  return messages
+    .map((m) => {
+      const text =
+        typeof m.content === 'string'
+          ? m.content
+          : (m.content ?? []).map((p) => (p.type === 'text' ? p.text : '[image]')).join('\n')
+      if (m.role === 'tool') return `[tool result]\n${text.slice(0, MAX_TRANSCRIPT_RESULT)}`
+      const calls =
+        m.role === 'assistant'
+          ? (m.tool_calls ?? []).map((tc) => `[call ${tc.function.name}] ${tc.function.arguments}`)
+          : []
+      return [`[${m.role}]`, text, ...calls].filter(Boolean).join('\n')
+    })
+    .join('\n\n')
+}
 
 const errorResult = (message: string) => JSON.stringify({ error: message })
 
@@ -113,6 +143,8 @@ export async function runMode(input: RunInput): Promise<void> {
   const recent: string[] = []
   let turn = Math.max(-1, ...run.items.map((i) => i.turn))
   let steps = 0
+  let lastPrompt = 0
+  let canCompact = true
   await snapshot(c, root, run)
 
   const available = () =>
@@ -144,10 +176,15 @@ export async function runMode(input: RunInput): Promise<void> {
         },
       }))
     const context = { ...input.context, preamble: request.system }
-    const messages = fitToolResults(
-      buildMessages(context, input.history, variant, input.budget),
-      input.budget,
-    )
+    const build = () =>
+      fitToolResults(buildMessages(context, input.history, variant, input.budget), input.budget)
+    let messages = build()
+    const size = Math.max(lastPrompt, estimateTokens(messages))
+    const due = turn - (run.summaryTurn ?? -1) >= MIN_TURNS_TO_COMPACT
+    if (canCompact && due && size > input.budget * COMPACT_AT) {
+      await compact(messages)
+      messages = build()
+    }
     const t = ++turn
     const result = await streamChat(
       input.endpoint,
@@ -156,6 +193,7 @@ export async function runMode(input: RunInput): Promise<void> {
       (e) => append(t, e),
     )
     if (result.usage) {
+      lastPrompt = result.usage.prompt
       variant.usage = {
         prompt: result.usage.prompt,
         completion: (variant.usage?.completion ?? 0) + result.usage.completion,
@@ -169,6 +207,29 @@ export async function runMode(input: RunInput): Promise<void> {
         args: tc.function.arguments,
       })),
       finishReason: result.finishReason,
+    }
+  }
+
+  async function compact(messages: ApiMessage[]) {
+    try {
+      const summary = await completeChat(
+        input.endpoint,
+        {
+          model: c.model ?? '',
+          messages: [{ role: 'user', content: `${transcript(messages)}\n\n${SUMMARY_REQUEST}` }],
+        },
+        signal,
+      )
+      if (!summary.trim()) throw new Error('Empty summary')
+      run.summary = summary.trim()
+      run.summaryTurn = turn
+      lastPrompt = 0
+      await input.persist()
+    } catch (e) {
+      if (signal.aborted) throw e
+      // Pruning still keeps the request within budget; don't retry on every turn.
+      canCompact = false
+      console.warn('Could not summarize the run', e)
     }
   }
 

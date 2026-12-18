@@ -167,10 +167,15 @@ export async function streamChat(
   return readStream(res.body, onEvent)
 }
 
-export async function completeChat(ep: Endpoint, body: ChatBody): Promise<string> {
+export async function completeChat(
+  ep: Endpoint,
+  body: ChatBody,
+  signal?: AbortSignal,
+): Promise<string> {
   const res = await request(ep, '/chat/completions', {
     method: 'POST',
     body: JSON.stringify({ ...body, stream: false }),
+    signal,
   })
   const json = (await res.json()) as { choices?: { message?: { content?: string | null } }[] }
   return json.choices?.[0]?.message?.content ?? ''
