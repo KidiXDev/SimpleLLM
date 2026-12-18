@@ -183,6 +183,7 @@ function onKeydown(event: KeyboardEvent) {
           canSearch ? 'Web search' : 'Add a Firecrawl key in Settings'
         }}</TooltipContent>
       </Tooltip>
+      <slot name="controls" />
       <InputGroupButton
         v-if="running"
         class="press ml-auto size-11 rounded-full"

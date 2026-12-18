@@ -7,6 +7,7 @@ import {
   GlobeIcon,
   HardDriveDownloadIcon,
   MessagesSquareIcon,
+  PuzzleIcon,
   MonitorIcon,
   MoonIcon,
   PaletteIcon,
@@ -32,6 +33,7 @@ import MochiPet from '@/components/pet/MochiPet.vue'
 import PixelPet from '@/components/pet/PixelPet.vue'
 import Segmented from '@/components/Segmented.vue'
 import ArchivedChats from '@/components/settings/ArchivedChats.vue'
+import PluginsSection from '@/components/settings/PluginsSection.vue'
 import PromptsSection from '@/components/settings/PromptsSection.vue'
 import ProviderDialog from '@/components/settings/ProviderDialog.vue'
 import WorkspacesSection from '@/components/settings/WorkspacesSection.vue'
@@ -75,6 +77,7 @@ const SECTIONS = [
   { id: 'workspaces', label: 'Workspaces', icon: BoxIcon },
   { id: 'prompts', label: 'Prompts', icon: SlashIcon },
   { id: 'chats', label: 'Chats', icon: MessagesSquareIcon },
+  { id: 'plugins', label: 'Plugins', icon: PuzzleIcon },
   { id: 'appearance', label: 'Appearance', icon: PaletteIcon },
 ] as const
 
@@ -403,6 +406,10 @@ const restore = () => runRestore().catch(reportError)
 
             <template v-else-if="section === 'prompts'">
               <PromptsSection />
+            </template>
+
+            <template v-else-if="section === 'plugins'">
+              <PluginsSection />
             </template>
 
             <template v-else-if="section === 'chats'">

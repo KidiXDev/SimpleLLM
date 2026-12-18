@@ -1,7 +1,16 @@
 <script setup lang="ts">
-import { DownloadIcon, EllipsisIcon, FolderIcon, GhostIcon } from '@lucide/vue'
+import {
+  BotIcon,
+  DownloadIcon,
+  EllipsisIcon,
+  FolderIcon,
+  FolderOpenIcon,
+  GhostIcon,
+  MessageSquareIcon,
+} from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { toast } from 'vue-sonner'
 
 import ChatMessage from '@/components/chat/ChatMessage.vue'
 import ChatSettings from '@/components/chat/ChatSettings.vue'
@@ -9,6 +18,7 @@ import Composer from '@/components/chat/Composer.vue'
 import ModelPicker from '@/components/chat/ModelPicker.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import Mascot from '@/components/pet/Mascot.vue'
+import Segmented from '@/components/Segmented.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -17,6 +27,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { InputGroupButton } from '@/components/ui/input-group'
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -32,16 +43,30 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useCharacterAvatar } from '@/composables/useCharacterAvatar'
 import { exportConversation } from '@/lib/exports'
+import { pickFolder } from '@/lib/files'
 import { reportError } from '@/lib/notify'
-import type { Attachment, Conversation, Message } from '@/lib/types'
+import type { Attachment, Conversation, Message, Permission } from '@/lib/types'
 import { useCharacters } from '@/stores/characters'
 import { useChats } from '@/stores/chats'
+import { usePlugins } from '@/stores/plugins'
 import { useProjects } from '@/stores/projects'
 import { CHAT_WIDTHS, useSettings } from '@/stores/settings'
 
 const props = defineProps<{ id?: string }>()
+
+const MODES = [
+  { value: 'chat', label: 'Chat', icon: MessageSquareIcon },
+  { value: 'agent', label: 'Agent', icon: BotIcon },
+] as const
+
+const PERMISSIONS = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'manual', label: 'Manual' },
+  { value: 'plan', label: 'Plan' },
+] as const satisfies readonly { value: Permission; label: string }[]
 
 const router = useRouter()
 const chats = useChats()
@@ -51,6 +76,7 @@ const chatWidth = computed(
 )
 const characters = useCharacters()
 const projects = useProjects()
+const plugins = usePlugins()
 
 const conversation = computed(() => (props.id ? chats.byId(props.id) : undefined))
 const messages = computed<Message[]>(() => (props.id ? chats.messages[props.id] : undefined) ?? [])
@@ -88,6 +114,45 @@ const greeting = computed(() => {
   return 'What can I help with?'
 })
 
+const isAgent = computed(() => conversation.value?.mode === 'agent')
+const showModes = computed(
+  () =>
+    (plugins.agentEnabled || isAgent.value) &&
+    !messages.value.length &&
+    conversation.value?.mode !== 'roleplay',
+)
+const folderName = computed(
+  () => conversation.value?.agent?.root.split(/[\\/]/).findLast(Boolean) ?? '',
+)
+
+async function setMode(mode: 'chat' | 'agent') {
+  const c = conversation.value
+  if (c) {
+    const agent = mode === 'agent' ? (c.agent ?? { root: '', permission: 'manual' }) : null
+    return chats.update(c, { mode, agent })
+  }
+  if (mode === 'chat') return
+  const created = chats.create({ mode })
+  created.webSearch = draftWebSearch.value
+  await router.push(`/c/${created.id}`)
+}
+
+async function chooseFolder(c: Conversation): Promise<boolean> {
+  const root = await pickFolder()
+  if (!root) return false
+  await chats.update(c, { agent: { permission: c.agent?.permission ?? 'manual', root } })
+  return true
+}
+
+async function setPermission(permission: Permission) {
+  const c = conversation.value
+  if (!c?.agent) return
+  await chats.update(c, { agent: { ...c.agent, permission } })
+  if (permission === 'auto') {
+    toast('Auto mode', { description: 'Edits and commands run without asking.' })
+  }
+}
+
 async function send(text: string, attachments: Attachment[]) {
   let c: Conversation | undefined = conversation.value
   if (!c) {
@@ -96,6 +161,7 @@ async function send(text: string, attachments: Attachment[]) {
     await router.push(`/c/${c.id}`)
   }
   try {
+    if (c.mode === 'agent' && !c.agent?.root && !(await chooseFolder(c))) return
     if (!c.model && pickerModel.value) {
       await chats.update(c, { providerId: pickerProvider.value, model: pickerModel.value })
     }
@@ -131,6 +197,13 @@ const pickerModel = computed(() => {
   <div class="flex h-full min-w-0 flex-col">
     <PageHeader>
       <ModelPicker :provider-id="pickerProvider" :model="pickerModel" @change="setModel" />
+      <Segmented
+        v-if="showModes"
+        :model-value="isAgent ? 'agent' : 'chat'"
+        :options="MODES"
+        label="Mode"
+        @update:model-value="setMode($event).catch(reportError)"
+      />
       <Select
         v-if="settings.workspaces.length && !messages.length && conversation?.mode !== 'roleplay'"
         :model-value="conversation?.workspaceId ?? undefined"
@@ -240,11 +313,41 @@ const pickerModel = computed(() => {
         :can-attach-images="canAttachImages"
         :private="conversation?.private"
         :web-search="conversation?.webSearch ?? draftWebSearch"
-        :placeholder="character ? `Message ${character.card.data.name}` : undefined"
+        :placeholder="
+          isAgent
+            ? 'Describe a task'
+            : character
+              ? `Message ${character.card.data.name}`
+              : undefined
+        "
         @update:web-search="setWebSearch"
         @send="(text, files) => void send(text, files)"
         @stop="props.id && chats.stop(props.id)"
-      />
+      >
+        <template v-if="conversation?.agent" #controls>
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <InputGroupButton
+                size="sm"
+                variant="ghost"
+                class="max-w-44 rounded-full"
+                :disabled="running"
+                @click="chooseFolder(conversation).catch(reportError)"
+              >
+                <FolderOpenIcon />
+                <span class="truncate">{{ folderName || 'Folder' }}</span>
+              </InputGroupButton>
+            </TooltipTrigger>
+            <TooltipContent>{{ conversation.agent.root || 'Choose folder' }}</TooltipContent>
+          </Tooltip>
+          <Segmented
+            :model-value="conversation.agent.permission"
+            :options="PERMISSIONS"
+            label="Permission"
+            @update:model-value="setPermission($event).catch(reportError)"
+          />
+        </template>
+      </Composer>
     </div>
   </div>
 </template>

@@ -1,4 +1,4 @@
-import { save } from '@tauri-apps/plugin-dialog'
+import { open, save } from '@tauri-apps/plugin-dialog'
 import { writeFile, writeTextFile } from '@tauri-apps/plugin-fs'
 
 /** Returns false when the user cancels the dialog. */
@@ -16,6 +16,9 @@ export async function saveFile(
   else await writeFile(path, contents)
   return true
 }
+
+/** Returns null when the user cancels the dialog. */
+export const pickFolder = () => open({ directory: true })
 
 export const pickFiles = (accept: string, multiple = false) =>
   new Promise<File[]>((resolve) => {

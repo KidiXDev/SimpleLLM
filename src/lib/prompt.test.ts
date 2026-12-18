@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import { normalizeCard } from './cards/card'
-import { buildMessages, greetings } from './prompt'
+import { buildMessages, fitToolResults, greetings } from './prompt'
 import type { Conversation, Message } from './types'
 
 const conversation = (patch: Partial<Conversation> = {}): Conversation => ({
@@ -20,6 +20,7 @@ const conversation = (patch: Partial<Conversation> = {}): Conversation => ({
   archived: false,
   workspaceId: null,
   projectId: null,
+  agent: null,
   createdAt: 0,
   updatedAt: 0,
   ...patch,
@@ -138,5 +139,89 @@ describe('buildMessages', () => {
       alternate_greetings: ['Yo <USER>'],
     }).data
     expect(greetings(card, undefined)).toEqual(['Hi User', 'Yo User'])
+  })
+})
+
+const agentRun = (results: string[]) => ({
+  permission: 'auto' as const,
+  status: 'done' as const,
+  items: [
+    { id: 'r', turn: 0, type: 'reasoning' as const, text: 'hmm' },
+    { id: 't0', turn: 0, type: 'text' as const, text: 'Looking.' },
+    ...results.map((result, i) => ({
+      id: `c${i}`,
+      turn: i,
+      type: 'tool' as const,
+      name: 'read_file',
+      args: '{}',
+      effect: 'read' as const,
+      status: 'done' as const,
+      result,
+    })),
+    { id: 'end', turn: results.length, type: 'text' as const, text: 'Done.' },
+  ],
+})
+
+describe('agent runs in prompts', () => {
+  it('replays each turn as text plus tool calls, without reasoning', () => {
+    const history: Message[] = [
+      { id: 'u', role: 'user', variants: [{ content: 'go' }], active: 0 },
+      {
+        id: 'a',
+        role: 'assistant',
+        variants: [{ content: 'Done.', run: agentRun(['A', 'B']) }],
+        active: 0,
+      },
+    ]
+    const out = buildMessages({ conversation: conversation() }, history)
+    expect(out).toEqual([
+      { role: 'user', content: 'go' },
+      {
+        role: 'assistant',
+        content: 'Looking.',
+        tool_calls: [
+          { id: 'c0', type: 'function', function: { name: 'read_file', arguments: '{}' } },
+        ],
+      },
+      { role: 'tool', tool_call_id: 'c0', content: 'A' },
+      {
+        role: 'assistant',
+        content: null,
+        tool_calls: [
+          { id: 'c1', type: 'function', function: { name: 'read_file', arguments: '{}' } },
+        ],
+      },
+      { role: 'tool', tool_call_id: 'c1', content: 'B' },
+      { role: 'assistant', content: 'Done.' },
+    ])
+  })
+
+  it('blanks the oldest tool results first and keeps the latest turn', () => {
+    const big = 'x'.repeat(4000)
+    const messages = buildMessages({ conversation: conversation() }, [], {
+      content: '',
+      run: { ...agentRun([big, big, big]), items: agentRun([big, big, big]).items.slice(0, -1) },
+    })
+    const fitted = fitToolResults(messages, 1500)
+    const contents = fitted.filter((m) => m.role === 'tool').map((m) => m.content)
+    expect(contents[0]).toMatch(/^\[Output removed/)
+    expect(contents[1]).toMatch(/^\[Output removed/)
+    expect(contents[2]).toBe(big)
+    expect(fitToolResults(messages, Infinity)).toEqual(messages)
+  })
+
+  it('drops tool output beyond the newest 40k tokens even with room to spare', () => {
+    const huge = 'x'.repeat(100_000)
+    const run = agentRun([huge, huge, 'small'])
+    const messages = buildMessages({ conversation: conversation() }, [], {
+      content: '',
+      run: { ...run, items: run.items.slice(0, -1) },
+    })
+    const contents = fitToolResults(messages, Infinity)
+      .filter((m) => m.role === 'tool')
+      .map((m) => m.content)
+    expect(contents[0]).toMatch(/^\[Output removed/)
+    expect(contents[1]).toBe(huge)
+    expect(contents[2]).toBe('small')
   })
 })

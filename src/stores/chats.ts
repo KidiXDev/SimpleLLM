@@ -11,12 +11,15 @@ import { runTool, webSearchTool } from '@/lib/tools'
 import {
   activeVariant,
   newId,
+  type AgentConfig,
   type Attachment,
   type ChatMode,
   type Conversation,
   type Message,
   type Params,
+  type Permission,
 } from '@/lib/types'
+import { deleteSnapshots, revertRun, runMode } from '@/plugins/host/runs'
 
 import { useCharacters } from './characters'
 import { useProjects } from './projects'
@@ -45,6 +48,8 @@ interface ConversationRow {
   project_id: string | null
   created_at: number
   updated_at: number
+  root: string | null
+  permission: Permission | null
 }
 
 interface ExportedChat {
@@ -89,6 +94,29 @@ async function saveConversation(c: Conversation) {
       c.projectId,
     ],
   )
+  if (c.agent) {
+    await execute(
+      `INSERT INTO agent_chats (conversation_id, root, permission) VALUES ($1, $2, $3)
+       ON CONFLICT(conversation_id) DO UPDATE SET root = excluded.root, permission = excluded.permission`,
+      [c.id, c.agent.root, c.agent.permission],
+    )
+  }
+}
+
+const DEFAULT_AGENT: AgentConfig = { root: '', permission: 'manual' }
+
+/** A run left mid-step by a closed app can only be continued. */
+function markInterrupted(m: Message) {
+  for (const v of m.variants) {
+    if (v.run?.status !== 'running') continue
+    v.run.status = 'interrupted'
+    for (const item of v.run.items) {
+      if (item.type === 'tool' && (item.status === 'awaiting' || item.status === 'running')) {
+        item.status = 'error'
+        item.result = JSON.stringify({ error: 'Interrupted' })
+      }
+    }
+  }
 }
 
 /** IDs of saved chats with a message containing `query`, case-insensitive for ASCII. */
@@ -119,7 +147,10 @@ export const useChats = defineStore('chats', () => {
   const lastResult = ref<{ ok: boolean; at: number }>()
 
   async function load() {
-    const rows = await select<ConversationRow>('SELECT * FROM conversations')
+    const rows = await select<ConversationRow>(
+      `SELECT c.*, a.root, a.permission FROM conversations c
+       LEFT JOIN agent_chats a ON a.conversation_id = c.id`,
+    )
     for (const r of rows) persisted.add(r.id)
     conversations.value = rows.map((r) => ({
       id: r.id,
@@ -137,6 +168,10 @@ export const useChats = defineStore('chats', () => {
       archived: r.archived === 1,
       workspaceId: r.workspace_id,
       projectId: r.project_id,
+      agent:
+        r.mode === 'agent'
+          ? { root: r.root ?? '', permission: r.permission ?? DEFAULT_AGENT.permission }
+          : null,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
     }))
@@ -151,7 +186,9 @@ export const useChats = defineStore('chats', () => {
           [id],
         )
       : []
-    messages.value[id] = rows.map((r) => JSON.parse(r.data_json) as Message)
+    const list = rows.map((r) => JSON.parse(r.data_json) as Message)
+    if (!(id in running.value)) list.forEach(markInterrupted)
+    messages.value[id] = list
     return messages.value[id]
   }
 
@@ -210,6 +247,7 @@ export const useChats = defineStore('chats', () => {
       archived: false,
       workspaceId: workspace?.id ?? null,
       projectId: project?.id ?? null,
+      agent: !character && options.mode === 'agent' ? { ...DEFAULT_AGENT } : null,
       createdAt: now,
       updatedAt: now,
     }
@@ -230,6 +268,9 @@ export const useChats = defineStore('chats', () => {
 
   async function remove(id: string) {
     stop(id)
+    if (byId(id)?.mode === 'agent') {
+      deleteSnapshots(id).catch((e: unknown) => console.warn('Snapshot cleanup failed', e))
+    }
     conversations.value = conversations.value.filter((c) => c.id !== id)
     delete messages.value[id]
     if (!persisted.delete(id)) return
@@ -289,9 +330,22 @@ export const useChats = defineStore('chats', () => {
       if (!c.model) throw new Error('No model selected')
       const ep = await settings.endpoint(c.providerId)
       const ctx = promptContext(c)
+      const budget = settings.prefs.contextTokens - (c.params.max_tokens ?? DEFAULT_REPLY_TOKENS)
+      if (c.mode === 'agent') {
+        await runMode({
+          conversation: c,
+          history,
+          variant,
+          endpoint: ep,
+          context: ctx,
+          budget,
+          signal: controller.signal,
+          persist: () => saveMessage(c, message),
+        })
+        return
+      }
       const search = c.webSearch ? await settings.webSearchConfig() : null
       const toolRounds = search ? MAX_TOOL_ROUNDS : 0
-      const budget = settings.prefs.contextTokens - (c.params.max_tokens ?? DEFAULT_REPLY_TOKENS)
       for (let round = 0; round <= toolRounds; round++) {
         const tools = round < toolRounds ? { tools: [webSearchTool] } : {}
         const body = {
@@ -338,7 +392,7 @@ export const useChats = defineStore('chats', () => {
   }
 
   async function autoTitle(c: Conversation) {
-    if (c.mode !== 'chat' || c.title !== NEW_TITLE || !c.model) return
+    if (c.mode === 'roleplay' || c.title !== NEW_TITLE || !c.model) return
     const list = messages.value[c.id] ?? []
     const [first, reply] = list
     if (!first || !reply || activeVariant(reply).error) return
@@ -413,6 +467,14 @@ export const useChats = defineStore('chats', () => {
     if (persisted.has(c.id)) await execute('DELETE FROM messages WHERE id = $1', [messageId])
   }
 
+  async function revert(c: Conversation, messageId: string) {
+    const m = findMessage(c, messageId)
+    const run = m && activeVariant(m).run
+    if (!m || !run || isRunning(c.id)) return
+    await revertRun(c, run)
+    await saveMessage(c, m)
+  }
+
   function stop(id: string) {
     running.value[id]?.abort()
   }
@@ -485,6 +547,7 @@ export const useChats = defineStore('chats', () => {
     edit,
     removeMessage,
     stop,
+    revert,
     exportChat,
     searchMessages,
     importChat,

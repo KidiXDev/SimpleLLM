@@ -33,10 +33,54 @@ export interface Usage {
   completion: number
 }
 
+export type Effect = 'none' | 'read' | 'write' | 'exec' | 'network'
+
+export type Permission = 'auto' | 'manual' | 'plan'
+
+export interface AgentConfig {
+  root: string
+  permission: Permission
+}
+
+export interface Todo {
+  text: string
+  status: 'pending' | 'active' | 'done'
+}
+
+export type RunItem =
+  | { id: string; turn: number; type: 'text' | 'reasoning'; text: string }
+  | {
+      id: string
+      turn: number
+      type: 'tool'
+      name: string
+      args: string
+      effect: Effect
+      status: 'awaiting' | 'running' | 'done' | 'denied' | 'error'
+      result?: string
+      /** Set while waiting: why approval is needed and whether "Always allow" applies. */
+      approval?: { reasons: string[]; always: boolean }
+    }
+
+export type ToolItem = Extract<RunItem, { type: 'tool' }>
+
+export interface AgentRun {
+  permission: Permission
+  status: 'running' | 'done' | 'plan_ready' | 'stopped' | 'error' | 'interrupted'
+  items: RunItem[]
+  todos?: Todo[]
+  plan?: string
+  /** Folder checkpoint taken when the run started. */
+  snapshot?: string
+  changes?: string[]
+  reverted?: boolean
+}
+
 export interface Variant {
   content: string
   reasoning?: string
   tools?: ToolStep[]
+  run?: AgentRun
   error?: string
   usage?: Usage
 }
@@ -51,7 +95,7 @@ export interface Message {
   attachments?: Attachment[]
 }
 
-export type ChatMode = 'chat' | 'roleplay'
+export type ChatMode = 'chat' | 'roleplay' | 'agent'
 
 export interface Conversation {
   id: string
@@ -69,6 +113,7 @@ export interface Conversation {
   archived: boolean
   workspaceId: string | null
   projectId: string | null
+  agent: AgentConfig | null
   createdAt: number
   updatedAt: number
 }

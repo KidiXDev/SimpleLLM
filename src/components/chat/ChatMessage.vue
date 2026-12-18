@@ -15,6 +15,7 @@ import { useClipboard } from '@vueuse/core'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
+import AgentRunView from '@/components/agent/AgentRunView.vue'
 import ContextActions from '@/components/ContextActions.vue'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Bubble, BubbleContent } from '@/components/ui/bubble'
@@ -58,7 +59,8 @@ const waiting = computed(
     props.streaming &&
     !variant.value.content &&
     !variant.value.reasoning &&
-    !variant.value.tools?.length,
+    !variant.value.tools?.length &&
+    !variant.value.run?.items.length,
 )
 
 const compact = new Intl.NumberFormat(undefined, { notation: 'compact' })
@@ -90,6 +92,8 @@ function captureSelection() {
   selection.value = window.getSelection()?.toString().trim() ?? ''
 }
 
+const canContinue = computed(() => !!variant.value.content || !!variant.value.run)
+
 const actions = computed<Action[]>(() => {
   const reply = props.last && !isUser.value
   const list: Action[] = []
@@ -112,7 +116,7 @@ const actions = computed<Action[]>(() => {
       {
         label: 'Continue',
         icon: FastForwardIcon,
-        disabled: busy.value || !variant.value.content,
+        disabled: busy.value || !canContinue.value,
         run: () => chats.continueReply(props.conversation, props.message.id),
       },
     )
@@ -174,8 +178,16 @@ const run = (action: Promise<unknown>) => {
         </Bubble>
 
         <template v-else>
+          <AgentRunView
+            v-if="variant.run"
+            :conversation="conversation"
+            :message-id="message.id"
+            :run="variant.run"
+            :streaming="streaming"
+            :last="last"
+          />
           <ChainOfThought
-            v-if="variant.reasoning || variant.tools?.length"
+            v-else-if="variant.reasoning || variant.tools?.length"
             :text="variant.reasoning"
             :steps="variant.tools"
             :running="
@@ -184,7 +196,11 @@ const run = (action: Promise<unknown>) => {
             "
           />
           <span v-if="waiting" class="w-fit shimmer text-sm text-muted-foreground">Thinking</span>
-          <Markdown v-if="variant.content" :value="variant.content" :streaming="streaming" />
+          <Markdown
+            v-if="variant.content && !variant.run"
+            :value="variant.content"
+            :streaming="streaming"
+          />
           <Bubble v-if="variant.error" variant="destructive">
             <BubbleContent>{{ variant.error }}</BubbleContent>
           </Bubble>
@@ -267,7 +283,7 @@ const run = (action: Promise<unknown>) => {
                   size="icon-xs"
                   variant="ghost"
                   aria-label="Continue"
-                  :disabled="busy || !variant.content"
+                  :disabled="busy || !canContinue"
                   @click="run(chats.continueReply(conversation, message.id))"
                 >
                   <FastForwardIcon />

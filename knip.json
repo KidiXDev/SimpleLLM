@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["src/main.ts", "src/**/*.test.ts"],
+  "entry": ["src/main.ts", "src/**/*.test.ts", "src/plugins/sdk.ts"],
   "project": ["src/**/*.{ts,vue}"],
   "ignore": ["src/components/ui/**"],
   "ignoreDependencies": [

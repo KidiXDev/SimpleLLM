@@ -5,6 +5,7 @@ import type { ApiMessage, ContentPart } from './openai'
 import {
   activeVariant,
   type Conversation,
+  type AgentRun,
   type Message,
   type Persona,
   type Project,
@@ -17,6 +18,7 @@ export interface PromptContext {
   character?: CardData | undefined
   persona?: Persona | undefined
   project?: Project & { files: Pick<ProjectFile, 'name' | 'content'>[] }
+  preamble?: string
 }
 
 const fileBlock = (name: string, content: string) => `<file name="${name}">\n${content}\n</file>`
@@ -26,7 +28,31 @@ export const DEFAULT_ROLEPLAY_PROMPT =
 
 const userName = (ctx: PromptContext) => ctx.persona?.name || 'User'
 
+function expandRun(run: AgentRun): ApiMessage[] {
+  const out: ApiMessage[] = []
+  for (const turn of new Set(run.items.map((i) => i.turn))) {
+    const items = run.items.filter((i) => i.turn === turn)
+    const text = items.map((i) => (i.type === 'text' ? i.text : '')).join('')
+    const steps = items.filter((i) => i.type === 'tool')
+    if (!text && !steps.length) continue
+    out.push({
+      role: 'assistant',
+      content: text || null,
+      ...(steps.length && {
+        tool_calls: steps.map((s) => ({
+          id: s.id,
+          type: 'function' as const,
+          function: { name: s.name, arguments: s.args },
+        })),
+      }),
+    })
+    for (const s of steps) out.push({ role: 'tool', tool_call_id: s.id, content: s.result ?? '' })
+  }
+  return out
+}
+
 function expandVariant(variant: Variant): ApiMessage[] {
+  if (variant.run) return expandRun(variant.run)
   const out: ApiMessage[] = []
   const tools = variant.tools ?? []
   const rounds = [...new Set(tools.map((t) => t.round))]
@@ -61,6 +87,7 @@ function userContent(m: Message): string | ContentPart[] {
 function chatSystem(ctx: PromptContext): string {
   const project = ctx.project
   return [
+    ctx.preamble,
     project?.instructions,
     ...(project?.files.map((f) => fileBlock(f.name, f.content)) ?? []),
     ctx.conversation.systemPrompt,
@@ -155,4 +182,30 @@ export function greetings(card: CardData, persona: Persona | undefined): string[
   return [card.first_mes, ...card.alternate_greetings]
     .filter(Boolean)
     .map((g) => applyMacros(g, names))
+}
+
+const ELIDED = '[Output removed to save context. Run the tool again if needed.]'
+const PROTECTED_TOOL_TOKENS = 40_000
+
+/**
+ * Blanks old tool results: those beyond the newest 40k tokens of tool output, then the oldest
+ * until `messages` fit `budget`. Results after the last assistant turn always stay.
+ */
+export function fitToolResults(messages: ApiMessage[], budget: number): ApiMessage[] {
+  const lastAssistant = messages.findLastIndex((m) => m.role === 'assistant')
+  const stale = new Set<number>()
+  let recent = 0
+  for (let i = lastAssistant - 1; i >= 0; i--) {
+    const m = messages[i]
+    if (m?.role !== 'tool') continue
+    recent += Math.ceil(m.content.length / CHARS_PER_TOKEN)
+    if (recent > PROTECTED_TOOL_TOKENS) stale.add(i)
+  }
+  let used = estimateTokens(messages)
+  return messages.map((m, i) => {
+    if (m.role !== 'tool' || i > lastAssistant || m.content === ELIDED) return m
+    if (!stale.has(i) && used <= budget) return m
+    used -= Math.ceil((m.content.length - ELIDED.length) / CHARS_PER_TOKEN)
+    return { ...m, content: ELIDED }
+  })
 }

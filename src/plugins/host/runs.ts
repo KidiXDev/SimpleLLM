@@ -1,0 +1,302 @@
+import { invoke } from '@tauri-apps/api/core'
+
+import { errorText } from '@/lib/notify'
+import { streamChat, type Endpoint, type StreamEvent, type ToolDef } from '@/lib/openai'
+import { buildMessages, fitToolResults, type PromptContext } from '@/lib/prompt'
+import { WEB_SEARCH } from '@/lib/tools'
+import {
+  newId,
+  type AgentRun,
+  type Conversation,
+  type Effect,
+  type Message,
+  type ToolItem,
+  type Variant,
+} from '@/lib/types'
+import type { RunContext, ToolCall, ToolOutcome } from '@/plugins/sdk'
+import { HOST, usePlugins } from '@/stores/plugins'
+import { useSettings } from '@/stores/settings'
+
+import {
+  decide,
+  offered,
+  REQUIRED_PERMISSION,
+  validateArgs,
+  type PermissionRequest,
+} from './policy'
+import { readText, type HostToolSpec } from './tools'
+
+export interface RunInput {
+  conversation: Conversation
+  history: Message[]
+  variant: Variant
+  endpoint: Endpoint
+  context: PromptContext
+  budget: number
+  signal: AbortSignal
+  persist: () => Promise<void>
+}
+
+const HARD_STEP_LIMIT = 200
+const MAX_RESULT_CHARS = 30_000
+const REPEAT_LIMIT = 3
+
+const errorResult = (message: string) => JSON.stringify({ error: message })
+
+const cap = (text: string) =>
+  text.length > MAX_RESULT_CHARS
+    ? `${text.slice(0, MAX_RESULT_CHARS)}\n[Truncated at ${MAX_RESULT_CHARS} characters]`
+    : text
+
+const EFFECT_REQUESTS: Record<Effect, PermissionRequest[]> = {
+  none: [],
+  read: [{ kind: 'read' }],
+  write: [{ kind: 'edit', rule: 'edit' }],
+  exec: [{ kind: 'bash' }],
+  network: [{ kind: 'web' }],
+}
+
+/** The text of the last turn that has any: the run's answer. */
+function finalText(run: AgentRun): string {
+  const texts = run.items.filter((i) => i.type === 'text' && i.text.trim())
+  const last = texts.at(-1)?.turn
+  return texts
+    .filter((i) => i.turn === last)
+    .map((i) => (i.type === 'text' ? i.text : ''))
+    .join('')
+}
+
+/** Checkpoint of the folder before the run, so its file changes can be reverted. */
+async function snapshot(c: Conversation, root: string, run: AgentRun) {
+  if (c.private || run.snapshot) return
+  try {
+    run.snapshot = await invoke<string>('snapshot_track', { id: c.id, root })
+  } catch (e) {
+    console.warn('Snapshot unavailable', e)
+  }
+}
+
+async function collectChanges(c: Conversation, root: string, run: AgentRun) {
+  if (!run.snapshot) return
+  try {
+    const from = run.snapshot
+    run.changes = await invoke<string[]>('snapshot_changes', { id: c.id, root, from })
+    if (run.changes.length) run.reverted = false
+  } catch (e) {
+    console.warn('Could not list changes', e)
+  }
+}
+
+export async function runMode(input: RunInput): Promise<void> {
+  const plugins = usePlugins()
+  const settings = useSettings()
+  const { conversation: c, variant, signal } = input
+  const mode = plugins.modes[c.mode]
+  if (!mode) throw new Error('Enable Agent in Settings')
+  if (!c.agent?.root) throw new Error('Choose a folder first')
+  const manifest = plugins.byId(mode.pluginId)?.manifest
+  if (!manifest?.permissions.includes('model')) throw new Error('Plugin cannot use models')
+
+  const { root } = c.agent
+  // chats.update replaces c.agent, and the user may switch modes mid-run.
+  const permission = () => c.agent?.permission ?? 'manual'
+  variant.run ??= { permission: permission(), status: 'running', items: [] }
+  const run = variant.run
+  run.status = 'running'
+  run.permission = permission()
+
+  const search = c.webSearch ? await settings.webSearchConfig() : null
+  const maxSteps = Math.min(plugins.setting(mode.pluginId, 'maxSteps') || 50, HARD_STEP_LIMIT)
+  const timeout = plugins.setting(mode.pluginId, 'commandTimeout') || 120
+  const rules = await plugins.loadRules(c)
+  const reads = new Map<string, number>()
+  const recent: string[] = []
+  let turn = Math.max(-1, ...run.items.map((i) => i.turn))
+  let steps = 0
+  await snapshot(c, root, run)
+
+  const available = () =>
+    Object.values(plugins.tools).filter(({ pluginId, spec }) => {
+      if (pluginId !== HOST && pluginId !== mode.pluginId) return false
+      const needed = REQUIRED_PERMISSION[spec.effect]
+      if (needed && !manifest.permissions.includes(needed)) return false
+      if (spec.name === WEB_SEARCH && !search) return false
+      return offered(permission(), spec.effect)
+    })
+
+  function append(t: number, e: StreamEvent) {
+    const type = e.type === 'content' ? 'text' : 'reasoning'
+    const last = run.items.at(-1)
+    if (last && last.turn === t && last.type === type) last.text += e.text
+    else run.items.push({ id: newId(), turn: t, type, text: e.text })
+  }
+
+  async function modelTurn(request: { system: string; tools: string[] }) {
+    const defs: ToolDef[] = available()
+      .filter((t) => request.tools.includes(t.spec.name))
+      .map(({ spec }) => ({
+        type: 'function',
+        function: {
+          name: spec.name,
+          description: spec.description,
+          parameters: { ...spec.parameters },
+        },
+      }))
+    const context = { ...input.context, preamble: request.system }
+    const messages = fitToolResults(
+      buildMessages(context, input.history, variant, input.budget),
+      input.budget,
+    )
+    const t = ++turn
+    const result = await streamChat(
+      input.endpoint,
+      { model: c.model ?? '', messages, ...c.params, ...(defs.length ? { tools: defs } : {}) },
+      signal,
+      (e) => append(t, e),
+    )
+    if (result.usage) {
+      variant.usage = {
+        prompt: result.usage.prompt,
+        completion: (variant.usage?.completion ?? 0) + result.usage.completion,
+      }
+    }
+    await input.persist()
+    return {
+      toolCalls: result.toolCalls.map((tc) => ({
+        id: tc.id || newId(),
+        name: tc.function.name,
+        args: tc.function.arguments,
+      })),
+      finishReason: result.finishReason,
+    }
+  }
+
+  function requestsFor(spec: HostToolSpec, args: Record<string, unknown>, key: string) {
+    const requests = spec.requests?.(args, root) ?? EFFECT_REQUESTS[spec.effect]
+    const previous = recent.slice(-(REPEAT_LIMIT - 1))
+    recent.push(key)
+    const looping = previous.length === REPEAT_LIMIT - 1 && previous.every((k) => k === key)
+    return looping
+      ? [...requests, { kind: 'repeat' as const, reason: 'Same call several times in a row' }]
+      : requests
+  }
+
+  async function execute(item: ToolItem): Promise<{ status: ToolItem['status']; result: string }> {
+    const entry = available().find((t) => t.spec.name === item.name)
+    if (!entry) return { status: 'error', result: errorResult(`Unknown tool: ${item.name}`) }
+    const parsed = validateArgs(entry.spec.parameters, item.args)
+    if ('error' in parsed) return { status: 'error', result: errorResult(parsed.error) }
+    const requests = requestsFor(entry.spec, parsed.value, `${item.name}:${item.args}`)
+    const verdict = decide(permission(), requests, rules)
+    if (verdict.decision === 'deny') {
+      const reason = verdict.reasons.join('. ')
+      return { status: 'denied', result: JSON.stringify({ denied: true, reason }) }
+    }
+    if (verdict.decision === 'ask') {
+      item.status = 'awaiting'
+      item.approval = { reasons: verdict.reasons, always: !!verdict.always }
+      await input.persist()
+      const { answer, feedback } = await plugins.ask(item.id, signal)
+      delete item.approval
+      if (answer === 'deny') {
+        const reason = feedback
+          ? `The user denied this and said: ${feedback}`
+          : 'The user denied this'
+        return { status: 'denied', result: JSON.stringify({ denied: true, reason }) }
+      }
+      if (answer === 'always') {
+        for (const rule of verdict.always ?? []) await plugins.addRule(c, rule)
+      }
+      item.status = 'running'
+    }
+    try {
+      const result = await entry.spec.run(parsed.value, {
+        root,
+        signal,
+        callId: item.id,
+        reads,
+        timeout,
+        search,
+        output: (chunk) => (item.result = (item.result ?? '') + chunk),
+        todos: (list) => (run.todos = list),
+        plan: (markdown) => (run.plan = markdown),
+      })
+      return { status: 'done', result: cap(result) }
+    } catch (e) {
+      if (signal.aborted) throw e
+      return { status: 'error', result: errorResult(errorText(e)) }
+    }
+  }
+
+  async function call(toolCall: ToolCall): Promise<ToolOutcome> {
+    if (++steps > maxSteps) throw new Error(`Stopped after ${maxSteps} steps`)
+    const effect = plugins.tools[toolCall.name]?.spec.effect ?? 'none'
+    run.items.push({ ...toolCall, turn, type: 'tool', effect, status: 'running' })
+    const item = run.items.at(-1) as ToolItem
+    try {
+      const { status, result } = await execute(item)
+      item.status = status
+      item.result = result
+      return { ok: status === 'done', result }
+    } catch (e) {
+      item.status = 'error'
+      item.result = errorResult(signal.aborted ? 'Stopped' : errorText(e))
+      delete item.approval
+      throw e
+    } finally {
+      await input.persist()
+    }
+  }
+
+  const rt: RunContext = {
+    signal,
+    get permission() {
+      return permission()
+    },
+    root,
+    setting: (key) => plugins.setting(mode.pluginId, key),
+    readFile: (path) =>
+      readText(root, path).then(
+        (f) => f.content,
+        () => null,
+      ),
+    listDir: (path, depth) =>
+      invoke<{ entries: string[] }>('ws_list', { root, path, depth }).then(
+        (l) => l.entries,
+        () => [],
+      ),
+    model: { turn: modelTurn },
+    tools: {
+      list: () => available().map(({ spec }) => ({ name: spec.name, effect: spec.effect })),
+      call,
+    },
+    finish: (status) => void (run.status = status),
+  }
+
+  try {
+    await mode.spec.run(rt)
+    if (run.status === 'running') run.status = 'done'
+  } catch (e) {
+    run.status = signal.aborted ? 'stopped' : 'error'
+    throw e
+  } finally {
+    run.permission = permission()
+    variant.content = finalText(run) || run.plan || ''
+    await collectChanges(c, root, run)
+  }
+}
+
+/** Restores the files a run changed to how they were before it started. */
+export async function revertRun(c: Conversation, run: AgentRun): Promise<void> {
+  if (!c.agent?.root || !run.snapshot || !run.changes?.length) return
+  await invoke('snapshot_revert', {
+    id: c.id,
+    root: c.agent.root,
+    from: run.snapshot,
+    files: run.changes,
+  })
+  run.reverted = true
+}
+
+export const deleteSnapshots = (conversationId: string) =>
+  invoke('snapshot_delete', { id: conversationId })

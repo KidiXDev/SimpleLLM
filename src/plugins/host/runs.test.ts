@@ -1,0 +1,308 @@
+import { invoke } from '@tauri-apps/api/core'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+
+import { streamChat, type ChatBody, type StreamEvent, type StreamResult } from '@/lib/openai'
+import { activeVariant, type Permission, type ToolItem } from '@/lib/types'
+import { useChats } from '@/stores/chats'
+import { usePlugins } from '@/stores/plugins'
+import { useSettings } from '@/stores/settings'
+
+vi.mock('@/lib/db', () => ({
+  execute: vi.fn(async () => {}),
+  select: vi.fn(async () => []),
+  getSetting: vi.fn(async (_key: string, fallback: unknown) => fallback),
+  setSetting: vi.fn(async () => {}),
+}))
+vi.mock('@/lib/secrets', () => ({
+  getSecret: vi.fn(async () => null),
+  setSecret: vi.fn(async () => {}),
+  deleteSecret: vi.fn(async () => {}),
+}))
+vi.mock('@/lib/openai', () => ({
+  streamChat: vi.fn(),
+  completeChat: vi.fn(async () => 'A title'),
+  listModels: vi.fn(async () => []),
+}))
+
+const SNAPSHOT = 'a'.repeat(40)
+
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: vi.fn(async (cmd: string, args: { path?: string }) => {
+    switch (cmd) {
+      case 'ws_read':
+        if (args.path === 'src/a.ts') return { path: 'src/a.ts', content: 'one\n', mtime: 1 }
+        throw new Error(`No such file: ${args.path}`)
+      case 'ws_write':
+        return { path: args.path, mtime: 5 }
+      case 'ws_list':
+        return { entries: ['src/'], truncated: false }
+      case 'proc_run':
+        return { code: 0, timedOut: false }
+      case 'snapshot_track':
+        return SNAPSHOT
+      case 'snapshot_changes':
+        return ['src/a.ts']
+      default:
+        return null
+    }
+  }),
+  Channel: vi.fn(),
+}))
+
+type Turn = { text?: string; calls?: { name: string; args: object }[] }
+
+const bodies: ChatBody[] = []
+
+function script(turns: Turn[]) {
+  bodies.length = 0
+  let n = 0
+  vi.mocked(streamChat).mockImplementation(
+    async (_ep, body, _signal, onEvent: (e: StreamEvent) => void): Promise<StreamResult> => {
+      bodies.push(structuredClone(body))
+      const turn = turns[n++] ?? { text: 'Done' }
+      if (turn.text) onEvent({ type: 'content', text: turn.text })
+      return {
+        toolCalls: (turn.calls ?? []).map((c, i) => ({
+          id: `call${n}-${i}`,
+          type: 'function',
+          function: { name: c.name, arguments: JSON.stringify(c.args) },
+        })),
+        finishReason: turn.calls ? 'tool_calls' : 'stop',
+        usage: null,
+      }
+    },
+  )
+}
+
+const offeredTools = (i: number) => (bodies[i]?.tools ?? []).map((t) => t.function.name)
+const invoked = (cmd: string) => vi.mocked(invoke).mock.calls.filter(([c]) => c === cmd)
+
+async function agentChat(permission: Permission) {
+  const plugins = usePlugins()
+  await plugins.setEnabled('simplellm.agent', true)
+  const chats = useChats()
+  const c = chats.create({ mode: 'agent' })
+  c.agent = { root: '/work', permission }
+  return { chats, plugins, c }
+}
+
+function lastRun(chats: ReturnType<typeof useChats>, id: string) {
+  const reply = chats.messages[id]?.at(-1)
+  return reply && activeVariant(reply)
+}
+
+const toolItems = (chats: ReturnType<typeof useChats>, id: string) =>
+  (lastRun(chats, id)?.run?.items ?? []).filter((i): i is ToolItem => i.type === 'tool')
+
+async function approveNext(plugins: ReturnType<typeof usePlugins>) {
+  await vi.waitFor(() => expect(Object.keys(plugins.pending)).toHaveLength(1))
+  return Object.keys(plugins.pending)[0] ?? ''
+}
+
+describe('agent runs', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.mocked(invoke).mockClear()
+    useSettings().providers = [
+      { id: 'p', name: 'P', baseUrl: 'http://x', headers: {}, models: ['m'], modelId: null },
+    ]
+  })
+
+  it('waits for approval in manual mode, then writes, answers and records changes', async () => {
+    script([{ calls: [{ name: 'write_file', args: { path: 'a.txt', content: 'hi' } }] }])
+    const { chats, plugins, c } = await agentChat('manual')
+    const sending = chats.send(c, 'make a file')
+    const id = await approveNext(plugins)
+    const item = toolItems(chats, c.id)[0]
+    expect(item).toMatchObject({ status: 'awaiting', approval: { reasons: [], always: true } })
+    expect(invoked('ws_write')).toHaveLength(0)
+
+    plugins.answer(id, 'allow')
+    await sending
+
+    const variant = lastRun(chats, c.id)
+    expect(variant?.run).toMatchObject({
+      status: 'done',
+      snapshot: SNAPSHOT,
+      changes: ['src/a.ts'],
+    })
+    expect(variant?.content).toBe('Done')
+    expect(toolItems(chats, c.id)[0]).toMatchObject({ status: 'done', result: 'Wrote a.txt' })
+    expect(toolItems(chats, c.id)[0]?.approval).toBeUndefined()
+    expect(invoked('ws_write')[0]?.[1]).toEqual({
+      root: '/work',
+      path: 'a.txt',
+      content: 'hi',
+      expectedMtime: 0,
+    })
+    const followUp = bodies[1]?.messages.slice(-2)
+    expect(followUp?.[0]).toMatchObject({ role: 'assistant', tool_calls: [{ id: 'call1-0' }] })
+    expect(followUp?.[1]).toEqual({ role: 'tool', tool_call_id: 'call1-0', content: 'Wrote a.txt' })
+
+    await chats.revert(c, chats.messages[c.id]?.at(-1)?.id ?? '')
+    expect(invoked('snapshot_revert')[0]?.[1]).toEqual({
+      id: c.id,
+      root: '/work',
+      from: SNAPSHOT,
+      files: ['src/a.ts'],
+    })
+    expect(lastRun(chats, c.id)?.run?.reverted).toBe(true)
+  })
+
+  it("sends the user's reason to the model when they deny", async () => {
+    script([{ calls: [{ name: 'run_command', args: { command: 'rm -rf build' } }] }])
+    const { chats, plugins, c } = await agentChat('manual')
+    const sending = chats.send(c, 'clean')
+    plugins.answer(await approveNext(plugins), 'deny', 'use npm run clean')
+    await sending
+    expect(toolItems(chats, c.id)[0]?.status).toBe('denied')
+    expect(bodies[1]?.messages.at(-1)?.content).toContain('npm run clean')
+  })
+
+  it('runs read-only commands without asking in manual mode', async () => {
+    script([{ calls: [{ name: 'run_command', args: { command: 'git status && ls' } }] }])
+    const { chats, plugins, c } = await agentChat('manual')
+    await chats.send(c, 'look')
+    expect(plugins.pending).toEqual({})
+    expect(toolItems(chats, c.id)[0]?.status).toBe('done')
+  })
+
+  it('remembers "Always allow" for edits and command prefixes', async () => {
+    script([
+      { calls: [{ name: 'run_command', args: { command: 'npm test' } }] },
+      { calls: [{ name: 'run_command', args: { command: 'npm test -- --run' } }] },
+      { calls: [{ name: 'run_command', args: { command: 'npm install' } }] },
+    ])
+    const { chats, plugins, c } = await agentChat('manual')
+    const sending = chats.send(c, 'go')
+    plugins.answer(await approveNext(plugins), 'always')
+    plugins.answer(await approveNext(plugins), 'allow')
+    await sending
+    expect(toolItems(chats, c.id).map((i) => i.status)).toEqual(['done', 'done', 'done'])
+    expect(invoked('proc_run')).toHaveLength(3)
+  })
+
+  it('still asks for risky commands in auto mode, without "Always allow"', async () => {
+    script([{ calls: [{ name: 'run_command', args: { command: 'git push --force' } }] }])
+    const { chats, plugins, c } = await agentChat('auto')
+    const sending = chats.send(c, 'ship')
+    const id = await approveNext(plugins)
+    expect(toolItems(chats, c.id)[0]?.approval).toEqual({
+      reasons: ['Risky command'],
+      always: false,
+    })
+    plugins.answer(id, 'deny')
+    await sending
+    expect(invoked('proc_run')).toHaveLength(0)
+  })
+
+  it('asks before reading secrets in manual mode', async () => {
+    script([{ calls: [{ name: 'read_file', args: { path: '.env' } }] }])
+    const { chats, plugins, c } = await agentChat('manual')
+    const sending = chats.send(c, 'read env')
+    await approveNext(plugins)
+    expect(toolItems(chats, c.id)[0]?.approval?.reasons).toEqual(['Sensitive file'])
+    chats.stop(c.id)
+    await sending
+  })
+
+  it('keeps plan mode read-only and ends with the plan', async () => {
+    script([
+      {
+        calls: [
+          { name: 'write_file', args: { path: 'a', content: '' } },
+          { name: 'run_command', args: { command: 'npm install' } },
+          { name: 'run_command', args: { command: 'git log -3' } },
+        ],
+      },
+      { calls: [{ name: 'submit_plan', args: { plan: '1. Do it' } }] },
+    ])
+    const { chats, c } = await agentChat('plan')
+    await chats.send(c, 'plan it')
+    expect(offeredTools(0)).toEqual(
+      expect.arrayContaining(['submit_plan', 'read_file', 'run_command']),
+    )
+    expect(offeredTools(0)).not.toContain('write_file')
+    expect(offeredTools(0)).not.toContain('edit_file')
+    expect(toolItems(chats, c.id).map((i) => i.status)).toEqual(['error', 'denied', 'done', 'done'])
+    const variant = lastRun(chats, c.id)
+    expect(variant?.run).toMatchObject({ status: 'plan_ready', plan: '1. Do it' })
+    expect(variant?.content).toBe('1. Do it')
+    expect(invoked('ws_write')).toHaveLength(0)
+    expect(invoked('proc_run')).toHaveLength(1)
+  })
+
+  it('runs independent reads in parallel and edits with fuzzy matching', async () => {
+    script([
+      {
+        calls: [
+          { name: 'read_file', args: { path: 'src/a.ts' } },
+          { name: 'list_dir', args: {} },
+        ],
+      },
+      {
+        calls: [
+          { name: 'edit_file', args: { path: 'src/a.ts', old_string: '  one', new_string: 'two' } },
+        ],
+      },
+    ])
+    let inFlight = 0
+    let peak = 0
+    const base = vi.mocked(invoke).getMockImplementation()
+    vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+      inFlight++
+      peak = Math.max(peak, inFlight)
+      await new Promise((r) => setTimeout(r, 5))
+      inFlight--
+      return base?.(cmd, args)
+    })
+    const { chats, c } = await agentChat('auto')
+    await chats.send(c, 'edit')
+    vi.mocked(invoke).mockImplementation(base ?? (async () => null))
+    expect(peak).toBeGreaterThanOrEqual(2)
+    expect(toolItems(chats, c.id).at(-1)?.result).toBe(
+      'Edited src/a.ts. Matched ignoring whitespace.',
+    )
+    expect(invoked('ws_write').at(-1)?.[1]).toMatchObject({ content: 'two\n', expectedMtime: 1 })
+  })
+
+  it('asks before repeating the same call a third time, even in auto mode', async () => {
+    const same = { calls: [{ name: 'read_file', args: { path: 'missing' } }] }
+    script([same, same, same])
+    const { chats, plugins, c } = await agentChat('auto')
+    const sending = chats.send(c, 'go')
+    const id = await approveNext(plugins)
+    expect(toolItems(chats, c.id)).toHaveLength(3)
+    expect(toolItems(chats, c.id)[2]?.approval?.reasons).toEqual([
+      'Same call several times in a row',
+    ])
+    plugins.answer(id, 'deny', 'stop looping')
+    await sending
+    expect(lastRun(chats, c.id)?.run?.status).toBe('done')
+  })
+
+  it('stops a run that is waiting for approval', async () => {
+    script([{ calls: [{ name: 'write_file', args: { path: 'a', content: '' } }] }])
+    const { chats, plugins, c } = await agentChat('manual')
+    const sending = chats.send(c, 'go')
+    await approveNext(plugins)
+    chats.stop(c.id)
+    await sending
+    expect(plugins.pending).toEqual({})
+    expect(lastRun(chats, c.id)?.run?.status).toBe('stopped')
+    expect(toolItems(chats, c.id)[0]).toMatchObject({ status: 'error' })
+    expect(toolItems(chats, c.id)[0]?.approval).toBeUndefined()
+  })
+
+  it('refuses to run while the plugin is disabled or no folder is chosen', async () => {
+    script([])
+    const chats = useChats()
+    const c = chats.create({ mode: 'agent' })
+    await chats.send(c, 'go')
+    expect(lastRun(chats, c.id)?.error).toBe('Enable Agent in Settings')
+    await usePlugins().setEnabled('simplellm.agent', true)
+    await chats.regenerate(c, chats.messages[c.id]?.at(-1)?.id ?? '')
+    expect(lastRun(chats, c.id)?.error).toBe('Choose a folder first')
+  })
+})

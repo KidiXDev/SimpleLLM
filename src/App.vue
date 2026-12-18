@@ -11,6 +11,7 @@ import { openExternal } from '@/lib/links'
 import { reportError } from '@/lib/notify'
 import { useCharacters } from '@/stores/characters'
 import { useChats } from '@/stores/chats'
+import { usePlugins } from '@/stores/plugins'
 import { useProjects } from '@/stores/projects'
 import { useSettings } from '@/stores/settings'
 
@@ -19,10 +20,17 @@ const settings = useSettings()
 const characters = useCharacters()
 const chats = useChats()
 const projects = useProjects()
+const plugins = usePlugins()
 
 onMounted(async () => {
   try {
-    await Promise.all([settings.load(), characters.load(), chats.load(), projects.load()])
+    await Promise.all([
+      settings.load(),
+      characters.load(),
+      chats.load(),
+      projects.load(),
+      plugins.load(),
+    ])
   } catch (e) {
     reportError(e)
   }
