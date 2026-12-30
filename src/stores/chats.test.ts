@@ -2,10 +2,11 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { emptyCard } from '@/lib/cards/card'
-import { execute } from '@/lib/db'
+import { execute, select } from '@/lib/db'
 import { search } from '@/lib/firecrawl'
 import { listModels, streamChat } from '@/lib/openai'
 import { providerModelIds } from '@/lib/types'
+import { pluginData, pluginFiles } from '@/plugins/host/testData'
 
 import { useCharacters } from './characters'
 import { useChats } from './chats'
@@ -16,6 +17,10 @@ vi.mock('@/lib/db', () => ({
   select: vi.fn(async () => []),
   getSetting: vi.fn(async (_key: string, fallback: unknown) => fallback),
   setSetting: vi.fn(async () => {}),
+}))
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: vi.fn(async (cmd: string, args: object) => pluginData(cmd, args) ?? null),
+  Channel: vi.fn(),
 }))
 vi.mock('@/lib/secrets', () => ({
   getSecret: vi.fn(async () => null),
@@ -35,6 +40,9 @@ vi.mock('@/lib/openai', () => ({
   completeChat: vi.fn(async () => 'A title'),
   listModels: vi.fn(async () => []),
 }))
+
+const message = (id: string, content: string) =>
+  JSON.stringify({ id, role: 'user', variants: [{ content }], active: 0 })
 
 describe('chats store', () => {
   beforeEach(() => {
@@ -65,6 +73,43 @@ describe('chats store', () => {
     const sql = vi.mocked(execute).mock.calls.map(([q]) => q)
     expect(sql.some((q) => q.includes('INSERT INTO conversations'))).toBe(true)
     expect(sql.filter((q) => q.includes('INSERT INTO messages')).length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('keeps plugin chats in session files and moves older ones out of the database', async () => {
+    const file = 'simplellm.agent/sessions/c1.jsonl'
+    pluginFiles.set(file, `${message('m1', 'old')}\n${message('m2', 'two')}\n`)
+    const chat = { id: 'c1', title: 'T', mode: 'agent', agent_mode: 'agent', params_json: '{}' }
+    vi.mocked(select).mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM conversations')) return [chat]
+      const saved = [message('m1', 'new'), message('m3', 'three')]
+      return sql.includes('FROM messages') ? saved.map((data_json) => ({ data_json })) : []
+    })
+    const texts = () =>
+      (pluginFiles.get(file) ?? '')
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => (JSON.parse(l) as { variants: { content: string }[] }).variants[0]?.content)
+
+    const chats = useChats()
+    await chats.load()
+    const c = chats.byId('c1')
+    if (!c) throw new Error('Not loaded')
+    await chats.loadMessages('c1')
+    vi.mocked(select).mockResolvedValue([])
+    expect(texts()).toEqual(['new', 'two', 'three'])
+    expect(execute).toHaveBeenCalledExactlyOnceWith(
+      'DELETE FROM messages WHERE conversation_id = $1',
+      ['c1'],
+    )
+
+    await chats.send(c, 'four')
+    await chats.removeMessage(c, 'm2')
+    expect(texts()).toEqual(['new', 'three', 'four', ''])
+    const copy = await chats.fork(c, 'm3')
+    expect(pluginFiles.has(`simplellm.agent/sessions/${copy?.id}.jsonl`)).toBe(true)
+    expect(vi.mocked(execute).mock.calls.some(([q]) => q.includes('INTO messages'))).toBe(false)
+    await chats.remove('c1')
+    expect(pluginFiles.has(file)).toBe(false)
   })
 
   it('uses a saved model ID even when model discovery fails or returns other models', async () => {

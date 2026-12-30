@@ -19,6 +19,7 @@ import {
   type Params,
   type Permission,
 } from '@/lib/types'
+import { createSessions, searchSessions } from '@/plugins/host/data'
 import { folderName, withFolder } from '@/plugins/host/folders'
 import { deleteSnapshots, revertRun, runMode } from '@/plugins/host/runs'
 
@@ -124,15 +125,23 @@ function markInterrupted(m: Message) {
   }
 }
 
-/** IDs of saved chats with a message containing `query`, case-insensitive for ASCII. */
-async function searchMessages(query: string): Promise<Set<string>> {
+/** Messages of plugin chats are in session files, of others in the database. */
+const sessionOwner = (mode: string) => usePlugins().modePlugin(mode)?.manifest.id ?? mode
+
+/** Database part of the search, case-insensitive for ASCII. */
+async function searchSaved(query: string): Promise<string[]> {
   const pattern = `%${query.replace(/[\\%_]/g, '\\$&')}%`
   const rows = await select<{ conversation_id: string }>(
     `SELECT DISTINCT m.conversation_id FROM messages m, json_each(m.data_json, '$.variants') v
      WHERE json_extract(v.value, '$.content') LIKE $1 ESCAPE '\\'`,
     [pattern],
   )
-  return new Set(rows.map((r) => r.conversation_id))
+  return rows.map((r) => r.conversation_id)
+}
+
+/** IDs of saved chats with a message containing `query`. */
+async function searchMessages(query: string): Promise<Set<string>> {
+  return new Set([...(await searchSaved(query)), ...(await searchSessions(query))])
 }
 
 export const useChats = defineStore('chats', () => {
@@ -144,6 +153,7 @@ export const useChats = defineStore('chats', () => {
   const messages = ref<Record<string, Message[]>>({})
   const running = ref<Record<string, AbortController>>({})
   const persisted = new Set<string>()
+  const sessions = createSessions()
 
   const sorted = computed(() => conversations.value.toSorted((a, b) => b.updatedAt - a.updatedAt))
   const byId = (id: string) => conversations.value.find((c) => c.id === id)
@@ -186,6 +196,21 @@ export const useChats = defineStore('chats', () => {
     }))
   }
 
+  /** Messages still in the database, from an older version or a restored backup, move to the file. */
+  async function loadSession(id: string, mode: string, rows: Message[]): Promise<Message[]> {
+    const saved = await sessions.load(id)
+    if (!rows.length) return saved
+    const list = [...new Map([...saved, ...rows].map((m) => [m.id, m])).values()]
+    await sessions.save(sessionOwner(mode), id, list)
+    await execute('DELETE FROM messages WHERE conversation_id = $1', [id])
+    return list
+  }
+
+  async function saveSession(id: string, mode: string) {
+    const list = messages.value[id]
+    if (list) await sessions.save(sessionOwner(mode), id, list)
+  }
+
   async function loadMessages(id: string): Promise<Message[]> {
     const cached = messages.value[id]
     if (cached) return cached
@@ -195,7 +220,11 @@ export const useChats = defineStore('chats', () => {
           [id],
         )
       : []
-    const list = rows.map((r) => JSON.parse(r.data_json) as Message)
+    let list = rows.map((r) => JSON.parse(r.data_json) as Message)
+    const agent = byId(id)?.agent
+    if (agent && persisted.has(id)) list = await loadSession(id, agent.mode, list)
+    const loaded = messages.value[id]
+    if (loaded) return loaded
     if (!(id in running.value)) list.forEach(markInterrupted)
     messages.value[id] = list
     return messages.value[id]
@@ -203,6 +232,10 @@ export const useChats = defineStore('chats', () => {
 
   async function saveMessage(c: Conversation, m: Message) {
     if (c.private || !persisted.has(c.id)) return
+    if (c.agent) {
+      await saveSession(c.id, c.agent.mode)
+      return
+    }
     await execute(
       `INSERT INTO messages (id, conversation_id, idx, data_json)
        VALUES ($1, $2, (SELECT COALESCE(MAX(idx), -1) + 1 FROM messages WHERE conversation_id = $2), $3)
@@ -216,7 +249,8 @@ export const useChats = defineStore('chats', () => {
     if (c.private || persisted.has(c.id)) return
     await saveConversation(c)
     persisted.add(c.id)
-    for (const m of messages.value[c.id] ?? []) await saveMessage(c, m)
+    if (c.agent) await saveSession(c.id, c.agent.mode)
+    else for (const m of messages.value[c.id] ?? []) await saveMessage(c, m)
   }
 
   async function update(c: Conversation, patch: Partial<Conversation>) {
@@ -289,6 +323,7 @@ export const useChats = defineStore('chats', () => {
     if (!persisted.delete(id)) return
     await execute('DELETE FROM messages WHERE conversation_id = $1', [id])
     await execute('DELETE FROM conversations WHERE id = $1', [id])
+    await sessions.remove(id)
   }
 
   async function removeCharacter(id: string) {
@@ -500,7 +535,9 @@ export const useChats = defineStore('chats', () => {
     const list = messages.value[c.id]
     if (!list) return
     messages.value[c.id] = list.filter((m) => m.id !== messageId)
-    if (persisted.has(c.id)) await execute('DELETE FROM messages WHERE id = $1', [messageId])
+    if (!persisted.has(c.id)) return
+    if (c.agent) await saveSession(c.id, c.agent.mode)
+    else await execute('DELETE FROM messages WHERE id = $1', [messageId])
   }
 
   async function revert(c: Conversation, messageId: string) {
