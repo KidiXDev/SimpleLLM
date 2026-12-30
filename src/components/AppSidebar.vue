@@ -2,12 +2,10 @@
 import {
   ArchiveIcon,
   DownloadIcon,
-  DramaIcon,
   EllipsisIcon,
   FolderIcon,
   FolderInputIcon,
   GhostIcon,
-  MessageSquareIcon,
   MonitorIcon,
   MoonIcon,
   PencilIcon,
@@ -25,6 +23,7 @@ import { useColorMode, watchDebounced } from '@vueuse/core'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import ChatIcon from '@/components/ChatIcon.vue'
 import ContextActions from '@/components/ContextActions.vue'
 import DeleteConfirmDialog from '@/components/DeleteConfirmDialog.vue'
 import DropdownActions from '@/components/DropdownActions.vue'
@@ -58,6 +57,9 @@ import {
   SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
 } from '@/components/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
@@ -126,6 +128,17 @@ const groups = computed(() => {
   return buckets.filter((b) => b.items.length)
 })
 
+const MAX_PROJECT_CHATS = 8
+const openProject = computed(() => {
+  const id = String(route.params['id'] ?? '')
+  return route.path.startsWith('/projects/') ? id : (chats.byId(id)?.projectId ?? null)
+})
+const projectChats = computed(() =>
+  chats.sorted
+    .filter((c) => c.projectId && c.projectId === openProject.value && !c.archived)
+    .slice(0, MAX_PROJECT_CHATS),
+)
+
 function startPrivate() {
   const c = chats.create({ private: true })
   router.push(`/c/${c.id}`).catch(reportError)
@@ -149,6 +162,7 @@ async function createProject() {
     name: projectName.value.trim(),
     instructions: '',
     workspaceId: null,
+    folders: [],
   }
   await projects.save(project)
   projectOpen.value = false
@@ -243,6 +257,18 @@ const THEMES = [
                   <span class="truncate">{{ p.name }}</span>
                 </RouterLink>
               </SidebarMenuButton>
+              <SidebarMenuSub v-if="p.id === openProject && projectChats.length">
+                <SidebarMenuSubItem v-for="c in projectChats" :key="c.id">
+                  <ContextActions :actions="chatActions(c)">
+                    <SidebarMenuSubButton as-child :is-active="route.params['id'] === c.id">
+                      <RouterLink :to="`/c/${c.id}`">
+                        <ChatIcon :conversation="c" />
+                        <span class="truncate">{{ c.title }}</span>
+                      </RouterLink>
+                    </SidebarMenuSubButton>
+                  </ContextActions>
+                </SidebarMenuSubItem>
+              </SidebarMenuSub>
             </SidebarMenuItem>
           </SidebarMenu>
         </SidebarGroupContent>
@@ -259,9 +285,7 @@ const THEMES = [
               <ContextActions :actions="chatActions(c)">
                 <SidebarMenuButton as-child :is-active="route.params['id'] === c.id">
                   <RouterLink :to="`/c/${c.id}`">
-                    <GhostIcon v-if="c.private" />
-                    <DramaIcon v-else-if="c.mode === 'roleplay'" />
-                    <MessageSquareIcon v-else />
+                    <ChatIcon :conversation="c" />
                     <span class="truncate">{{ c.title }}</span>
                   </RouterLink>
                 </SidebarMenuButton>

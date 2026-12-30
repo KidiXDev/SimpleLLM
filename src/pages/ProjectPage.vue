@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import {
-  DramaIcon,
+  BookOpenIcon,
   FileTextIcon,
-  MessageSquareIcon,
+  FolderIcon,
+  FolderPlusIcon,
   PaperclipIcon,
   SquarePenIcon,
   Trash2Icon,
@@ -10,6 +11,7 @@ import {
 import { computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
+import ChatIcon from '@/components/ChatIcon.vue'
 import DeleteConfirmDialog from '@/components/DeleteConfirmDialog.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { Button } from '@/components/ui/button'
@@ -24,10 +26,13 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
-import { pickFiles, readTextFile, TEXT_FILE_ACCEPT } from '@/lib/files'
+import { useSkills } from '@/composables/useSkills'
+import { pickFiles, pickFolder, readTextFile, TEXT_FILE_ACCEPT } from '@/lib/files'
 import { reportError } from '@/lib/notify'
 import { newId, type Project } from '@/lib/types'
+import { folderName, withFolder } from '@/plugins/host/folders'
 import { useChats } from '@/stores/chats'
+import { usePlugins } from '@/stores/plugins'
 import { useProjects } from '@/stores/projects'
 import { useSettings } from '@/stores/settings'
 
@@ -37,10 +42,17 @@ const router = useRouter()
 const chats = useChats()
 const projects = useProjects()
 const settings = useSettings()
+const plugins = usePlugins()
 
 const project = computed(() => projects.byId(props.id))
 const files = computed(() => projects.filesOf(props.id))
 const projectChats = computed(() => chats.sorted.filter((c) => c.projectId === props.id))
+
+const folderMode = computed(() => plugins.activeModes.find((m) => m.folder))
+const skills = useSkills(
+  () => folderMode.value?.id,
+  () => project.value?.folders ?? null,
+)
 
 watch(project, (p) => p || router.replace('/'), { immediate: true })
 
@@ -52,6 +64,21 @@ const { open: deleteOpen } = deletion
 
 function save(patch: Partial<Project>) {
   if (project.value) projects.save({ ...project.value, ...patch }).catch(reportError)
+}
+
+async function addFolder() {
+  const path = await pickFolder()
+  if (path && project.value) {
+    await projects.setFolders(project.value, withFolder(project.value.folders, path))
+  }
+}
+
+async function removeFolder(path: string) {
+  if (!project.value) return
+  await projects.setFolders(
+    project.value,
+    project.value.folders.filter((f) => f !== path),
+  )
 }
 
 async function addFiles() {
@@ -70,7 +97,8 @@ async function addFiles() {
 }
 
 function newChat() {
-  const c = chats.create({ projectId: props.id })
+  const mode = project.value?.folders.length ? folderMode.value?.id : undefined
+  const c = chats.create({ projectId: props.id, ...(mode && { mode }) })
   router.push(`/c/${c.id}`).catch(reportError)
 }
 </script>
@@ -101,6 +129,41 @@ function newChat() {
 
     <div class="min-h-0 flex-1 overflow-y-auto">
       <div class="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 pt-2 pb-12">
+        <div v-if="folderMode || project.folders.length" class="flex flex-col gap-2">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-medium">Folders</h2>
+            <Button
+              size="sm"
+              variant="outline"
+              class="rounded-lg"
+              @click="addFolder().catch(reportError)"
+            >
+              <FolderPlusIcon /> Add folder
+            </Button>
+          </div>
+          <div v-if="project.folders.length" class="divide-y rounded-2xl border bg-card">
+            <div
+              v-for="path in project.folders"
+              :key="path"
+              class="flex items-center gap-3 px-4 py-2 text-sm"
+            >
+              <FolderIcon class="size-4 shrink-0 text-muted-foreground" />
+              <span class="shrink-0">{{ folderName(path) }}</span>
+              <span class="flex-1 truncate font-mono text-xs text-muted-foreground">{{
+                path
+              }}</span>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                :aria-label="`Remove ${folderName(path)}`"
+                @click="removeFolder(path).catch(reportError)"
+              >
+                <Trash2Icon />
+              </Button>
+            </div>
+          </div>
+        </div>
+
         <div class="flex flex-col gap-2">
           <Label for="project-instructions">Instructions</Label>
           <Textarea
@@ -155,6 +218,22 @@ function newChat() {
           </div>
         </div>
 
+        <div v-if="skills.length" class="flex flex-col gap-2">
+          <h2 class="text-sm font-medium">Skills</h2>
+          <div class="max-h-72 divide-y overflow-y-auto rounded-2xl border bg-card">
+            <div
+              v-for="s in skills"
+              :key="s.name"
+              :title="s.description"
+              class="flex items-center gap-3 px-4 py-2 text-sm"
+            >
+              <BookOpenIcon class="size-4 shrink-0 text-muted-foreground" />
+              <span class="shrink-0">{{ s.name }}</span>
+              <span class="truncate text-xs text-muted-foreground">{{ s.description }}</span>
+            </div>
+          </div>
+        </div>
+
         <div v-if="projectChats.length" class="flex flex-col gap-2">
           <h2 class="text-sm font-medium">Chats</h2>
           <div class="divide-y rounded-2xl border bg-card">
@@ -164,8 +243,7 @@ function newChat() {
               :to="`/c/${c.id}`"
               class="flex items-center gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-accent"
             >
-              <DramaIcon v-if="c.mode === 'roleplay'" class="size-4 text-muted-foreground" />
-              <MessageSquareIcon v-else class="size-4 text-muted-foreground" />
+              <ChatIcon :conversation="c" class="size-4 text-muted-foreground" />
               <span class="truncate">{{ c.title }}</span>
             </RouterLink>
           </div>

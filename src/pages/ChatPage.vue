@@ -4,7 +4,6 @@ import {
   DownloadIcon,
   EllipsisIcon,
   FolderIcon,
-  FolderOpenIcon,
   GhostIcon,
   MessageSquareIcon,
 } from '@lucide/vue'
@@ -12,9 +11,10 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
+import EnvironmentPicker from '@/components/agent/EnvironmentPicker.vue'
 import ChatMessage from '@/components/chat/ChatMessage.vue'
 import ChatSettings from '@/components/chat/ChatSettings.vue'
-import Composer from '@/components/chat/Composer.vue'
+import Composer, { type MentionSource, type SlashCommand } from '@/components/chat/Composer.vue'
 import ModelPicker from '@/components/chat/ModelPicker.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import Mascot from '@/components/pet/Mascot.vue'
@@ -28,7 +28,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { InputGroupButton } from '@/components/ui/input-group'
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -44,12 +43,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useCharacterAvatar } from '@/composables/useCharacterAvatar'
+import { useSkills } from '@/composables/useSkills'
 import { exportConversation } from '@/lib/exports'
 import { pickFolder } from '@/lib/files'
 import { reportError } from '@/lib/notify'
 import type { Attachment, Conversation, Message, Permission } from '@/lib/types'
+import { createWorkspace } from '@/plugins/host/folders'
+import { findPaths, readImage } from '@/plugins/host/tools'
 import { useCharacters } from '@/stores/characters'
 import { useChats } from '@/stores/chats'
 import { usePlugins } from '@/stores/plugins'
@@ -106,6 +107,7 @@ const noProvider = computed(() => settings.providers.length === 0)
 const greeting = computed(() => {
   if (noProvider.value) return ''
   if (conversation.value?.private) return 'Private chat'
+  if (mode.value?.folder) return 'What should we work on?'
   if (character.value) return `Chat with ${character.value.card.data.name}`
   return 'What can I help with?'
 })
@@ -134,16 +136,62 @@ const showModes = computed(
     !messages.value.length &&
     conversation.value?.mode !== 'roleplay',
 )
-const folderName = computed(
-  () => conversation.value?.agent?.root.split(/[\\/]/).findLast(Boolean) ?? '',
+const folders = computed(() =>
+  mode.value?.folder && conversation.value ? projects.foldersOf(conversation.value) : null,
 )
+const skills = useSkills(
+  () => modeId.value,
+  () => folders.value,
+)
+
+const commands = computed<SlashCommand[]>(() => {
+  const id = modePlugin.value?.id
+  return [
+    ...skills.value.map((s) => ({ name: s.name, detail: s.description, text: `/${s.name} ` })),
+    ...(isAgent.value
+      ? PERMISSIONS.map(({ value, label }) => ({
+          name: value,
+          detail: `Switch to ${label}`,
+          run: () => setPermission(value),
+        }))
+      : []),
+    ...(id
+      ? [
+          {
+            name: 'config',
+            detail: `${modePlugin.value?.name} settings`,
+            run: () => router.push(`/plugin/${id}`),
+          },
+        ]
+      : []),
+    ...plugins.menuCommands('composer').map((c) => ({
+      name: c.id,
+      detail: c.label,
+      run: () =>
+        plugins.runCommand(c.key, conversation.value ? { conversation: conversation.value } : {}),
+    })),
+  ]
+})
+
+const mentions = computed<MentionSource | null>(() => {
+  if (!folders.value?.length) return null
+  const workspace = createWorkspace(folders.value)
+  return {
+    find: (query) => findPaths(workspace, query),
+    image: (path) => readImage(workspace, path),
+  }
+})
 
 async function setMode(next: string) {
   const c = conversation.value
   if (c) {
     if (next === 'chat') return chats.update(c, { mode: 'chat', agent: null })
-    const { root = '', permission = 'manual' } = c.agent ?? {}
-    return chats.update(c, { mode: 'agent', agent: { mode: next, root, permission } })
+    const agent = {
+      mode: next,
+      root: c.agent?.root ?? '',
+      permission: plugins.defaultPermission(next),
+    }
+    return chats.update(c, { mode: 'agent', agent })
   }
   if (next === 'chat') return
   const created = chats.create({ mode: next })
@@ -151,11 +199,10 @@ async function setMode(next: string) {
   await router.push(`/c/${created.id}`)
 }
 
-async function chooseFolder(c: Conversation): Promise<boolean> {
-  const root = c.agent && (await pickFolder())
-  if (!c.agent || !root) return false
-  await chats.update(c, { agent: { ...c.agent, root } })
-  return true
+async function addFolder(c: Conversation): Promise<boolean> {
+  const path = await pickFolder()
+  if (path) await chats.addFolder(c, path)
+  return !!path
 }
 
 async function setPermission(permission: Permission) {
@@ -175,7 +222,7 @@ async function send(text: string, attachments: Attachment[]) {
     await router.push(`/c/${c.id}`)
   }
   try {
-    if (mode.value?.folder && !c.agent?.root && !(await chooseFolder(c))) return
+    if (folders.value?.length === 0 && !(await addFolder(c))) return
     if (!c.model && pickerModel.value) {
       await chats.update(c, { providerId: pickerProvider.value, model: pickerModel.value })
     }
@@ -305,6 +352,15 @@ const pickerModel = computed(() => {
           {{ greeting }}
         </h1>
         <p v-if="conversation?.private" class="text-sm text-muted-foreground">Not saved to disk.</p>
+        <ul v-if="folders?.length" class="flex max-w-xl flex-wrap justify-center gap-1.5">
+          <li
+            v-for="path in folders"
+            :key="path"
+            class="flex min-w-0 items-center gap-1.5 rounded-full border bg-card px-3 py-1 font-mono text-xs text-muted-foreground"
+          >
+            <FolderIcon class="size-3.5 shrink-0" /><span class="truncate">{{ path }}</span>
+          </li>
+        </ul>
         <Button v-if="noProvider" class="press h-10 rounded-xl px-5" as-child>
           <RouterLink to="/settings">Add a provider</RouterLink>
         </Button>
@@ -343,6 +399,8 @@ const pickerModel = computed(() => {
         :can-search="settings.hasFirecrawlKey"
         :can-attach-images="canAttachImages"
         :private="conversation?.private"
+        :commands="commands"
+        :files="mentions"
         :web-search="conversation?.webSearch ?? draftWebSearch"
         :placeholder="
           mode?.folder
@@ -356,21 +414,12 @@ const pickerModel = computed(() => {
         @stop="props.id && chats.stop(props.id)"
       >
         <template v-if="conversation?.agent" #controls>
-          <Tooltip v-if="mode?.folder">
-            <TooltipTrigger as-child>
-              <InputGroupButton
-                size="sm"
-                variant="ghost"
-                class="max-w-44 rounded-full"
-                :disabled="running"
-                @click="chooseFolder(conversation).catch(reportError)"
-              >
-                <FolderOpenIcon />
-                <span class="truncate">{{ folderName || 'Folder' }}</span>
-              </InputGroupButton>
-            </TooltipTrigger>
-            <TooltipContent>{{ conversation.agent.root || 'Choose folder' }}</TooltipContent>
-          </Tooltip>
+          <EnvironmentPicker
+            v-if="mode?.folder"
+            :conversation="conversation"
+            :disabled="running"
+            @add-folder="addFolder(conversation).catch(reportError)"
+          />
           <Segmented
             :model-value="conversation.agent.permission"
             :options="PERMISSIONS"
