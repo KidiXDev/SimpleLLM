@@ -31,7 +31,7 @@ const blank = (): Workspace => ({
   model: null,
   systemPrompt: '',
   params: {},
-  webSearch: false,
+  webSearch: true,
   vision: true,
 })
 

@@ -202,6 +202,31 @@ describe('chats store', () => {
     expect(copy?.id).not.toBe(c.id)
   })
 
+  it('offers web search in new chats, but not in roleplay', () => {
+    const chats = useChats()
+    useCharacters().characters = [{ id: 'k', card: emptyCard() }]
+    expect(chats.create().webSearch).toBe(true)
+    expect(chats.create({ characterId: 'k' }).webSearch).toBe(false)
+  })
+
+  it('answers without search when the model cannot use tools', async () => {
+    const stream = vi.mocked(streamChat)
+    stream.mockClear()
+    vi.spyOn(useSettings(), 'webSearchConfig').mockResolvedValue({ provider: 'keyless' })
+    const refuse = (reason: string) => stream.mockRejectedValueOnce(new Error(reason))
+    const chats = useChats()
+    const c = chats.create({ private: true })
+
+    refuse('POST /chat/completions returned HTTP 400: m does not support tools')
+    await chats.send(c, 'hi')
+    expect(stream.mock.calls.map(([, body]) => 'tools' in body)).toEqual([true, false])
+    expect(chats.messages[c.id]?.at(-1)?.variants[0]?.content).toBe('Hello!')
+
+    refuse('POST /chat/completions returned HTTP 401: Bad key')
+    await chats.send(c, 'again')
+    expect(chats.messages[c.id]?.at(-1)?.variants[0]?.error).toContain('Bad key')
+  })
+
   it('stops after three search rounds even if the provider keeps requesting tools', async () => {
     const stream = vi.mocked(streamChat)
     stream.mockClear()
@@ -229,7 +254,6 @@ describe('chats store', () => {
     try {
       const chats = useChats()
       const c = chats.create({ private: true })
-      c.webSearch = true
       await chats.send(c, 'hi')
 
       expect(stream).toHaveBeenCalledTimes(4)

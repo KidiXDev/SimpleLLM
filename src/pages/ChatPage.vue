@@ -103,6 +103,7 @@ watch(
 )
 
 const project = computed(() => projects.byId(conversation.value?.projectId ?? null))
+const webSearch = computed(() => conversation.value?.webSearch ?? true)
 const canAttachImages = computed(
   () => settings.workspaceById(conversation.value?.workspaceId ?? null)?.vision ?? true,
 )
@@ -218,8 +219,8 @@ const commands = computed<SlashCommand[]>(() => {
       ? [
           {
             name: 'search',
-            detail: `Turn web search ${conversation.value?.webSearch ? 'off' : 'on'}`,
-            run: () => setWebSearch(!conversation.value?.webSearch),
+            detail: `Turn web search ${webSearch.value ? 'off' : 'on'}`,
+            run: () => setWebSearch(!webSearch.value),
           },
         ]
       : []),
@@ -299,8 +300,8 @@ function setModel(providerId: string, model: string) {
   else settings.savePrefs({ defaultProviderId: providerId, defaultModel: model }).catch(reportError)
 }
 
-async function setWebSearch(webSearch: boolean) {
-  await chats.update(await openChat(), { webSearch })
+async function setWebSearch(on: boolean) {
+  await chats.update(await openChat(), { webSearch: on })
 }
 
 const pickerProvider = computed(
@@ -460,7 +461,7 @@ const pickerModel = computed(() => {
         :private="conversation?.private"
         :commands="commands"
         :files="mentions"
-        :web-search="conversation?.webSearch ?? false"
+        :web-search="webSearch"
         :placeholder="
           mode?.folder
             ? 'Describe a task'

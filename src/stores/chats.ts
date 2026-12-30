@@ -4,7 +4,7 @@ import { computed, markRaw, ref } from 'vue'
 import type { ImportedChat } from '@/lib/chatImport'
 import { execute, select } from '@/lib/db'
 import { errorText } from '@/lib/notify'
-import { completeChat, streamChat } from '@/lib/openai'
+import { completeChat, streamChat, type ToolDef } from '@/lib/openai'
 import { buildMessages, greetings, type PromptContext } from '@/lib/prompt'
 import { cleanTitle, titlePrompt } from '@/lib/title'
 import { runTool, webSearchTool } from '@/lib/tools'
@@ -31,6 +31,7 @@ import { useProjects } from './projects'
 import { useSettings } from './settings'
 
 const MAX_TOOL_ROUNDS = 3
+const TOOLS_REFUSED = /HTTP 4\d\d: .*\btools?\b/is
 const DEFAULT_REPLY_TOKENS = 1024
 const NEW_TITLE = 'New chat'
 
@@ -291,7 +292,7 @@ export const useChats = defineStore('chats', () => {
       model: (workspaceProvider && workspace?.model) || settings.defaultModel,
       systemPrompt: workspace?.systemPrompt ?? '',
       params: { ...workspace?.params },
-      webSearch: workspace?.webSearch ?? false,
+      webSearch: workspace?.webSearch ?? !character,
       characterId: character?.id ?? null,
       personaId: persona?.id ?? null,
       private: options.private ?? false,
@@ -423,17 +424,23 @@ export const useChats = defineStore('chats', () => {
       const search = c.webSearch ? await settings.webSearchConfig() : null
       const toolRounds = search ? MAX_TOOL_ROUNDS : 0
       for (let round = 0; round <= toolRounds; round++) {
-        const tools = round < toolRounds ? { tools: [webSearchTool] } : {}
+        const offered = round < toolRounds
         const body = {
           model: c.model,
           messages: buildMessages(ctx, history, variant, budget),
           ...c.params,
-          ...tools,
         }
-        const { toolCalls, usage } = await streamChat(ep, body, controller.signal, (e) => {
-          if (e.type === 'content') variant.content += e.text
-          else variant.reasoning = (variant.reasoning ?? '') + e.text
-        })
+        const ask = (tools?: ToolDef[]) =>
+          streamChat(ep, { ...body, ...(tools && { tools }) }, controller.signal, (e) => {
+            if (e.type === 'content') variant.content += e.text
+            else variant.reasoning = (variant.reasoning ?? '') + e.text
+          })
+        const { toolCalls, usage } = await ask(offered ? [webSearchTool] : undefined).catch(
+          (e: unknown) => {
+            if (!offered || !TOOLS_REFUSED.test(errorText(e))) throw e
+            return ask()
+          },
+        )
         if (usage) variant.usage = addUsage(variant.usage, usage)
         if (!toolCalls.length || round === toolRounds) break
         variant.tools ??= []

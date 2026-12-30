@@ -372,7 +372,7 @@ function onKeydown(event: KeyboardEvent) {
               variant="ghost"
               class="rounded-full aria-pressed:bg-primary/20 aria-pressed:text-foreground"
               :disabled="!canSearch"
-              :aria-pressed="webSearch"
+              :aria-pressed="canSearch && webSearch"
               @click="webSearch = !webSearch"
             >
               <GlobeIcon /> Search
