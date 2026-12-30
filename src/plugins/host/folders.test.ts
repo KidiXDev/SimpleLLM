@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { createWorkspace, withFolder } from './folders'
+import { createWorkspace, withFolder, withPrimary } from './folders'
 
 const at = (paths: string[], path: string) => {
   const found = createWorkspace(paths).locate(path)
@@ -23,7 +23,17 @@ describe('workspace folders', () => {
     expect(at(paths, 'api-2/a.ts')).toEqual(['/old/api', 'a.ts'])
     expect(at(paths, '/work/app/a.ts')).toEqual(['/work/app', 'a.ts'])
     expect(at(paths, 'app')).toEqual(['/work/app', '.'])
-    expect(() => at(paths, 'src/a.ts')).toThrow('Start the path with a folder: app/, api/, api-2/')
+  })
+
+  it('looks in the primary folder for paths without a folder name', () => {
+    const paths = withPrimary(['/work/app', '/work/api', '/work/web'], '/work/api')
+    expect(paths).toEqual(['/work/api', '/work/app', '/work/web'])
+    expect(createWorkspace(paths).root).toBe('/work/api')
+    expect(at(paths, 'src/a.ts')).toEqual(['/work/api', 'src/a.ts'])
+    expect(at(paths, './app/a.ts')).toEqual(['/work/app', 'a.ts'])
+    for (const path of ['../app/a.ts', '/etc/passwd', 'src/../../x']) {
+      expect(() => at(paths, path)).toThrow('Start the path with a folder: api/, app/, web/')
+    }
   })
 
   it('shows paths the way they are looked up', () => {

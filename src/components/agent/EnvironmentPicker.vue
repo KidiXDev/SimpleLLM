@@ -2,6 +2,7 @@
 import { FolderIcon, FolderOpenIcon, FolderPlusIcon, LayersIcon } from '@lucide/vue'
 import { computed } from 'vue'
 
+import { Badge } from '@/components/ui/badge'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -56,7 +57,7 @@ const setProject = (id: string) =>
       <template v-if="folders.length">
         <DropdownMenuLabel>Folders</DropdownMenuLabel>
         <div
-          v-for="path in folders"
+          v-for="(path, i) in folders"
           :key="path"
           :title="path"
           class="flex min-w-0 items-center gap-2 px-2 py-1 text-sm"
@@ -64,6 +65,9 @@ const setProject = (id: string) =>
           <FolderIcon class="size-4 shrink-0 text-muted-foreground" />
           <span class="shrink-0">{{ folderName(path) }}</span>
           <span class="truncate text-xs text-muted-foreground">{{ path }}</span>
+          <Badge v-if="i === 0 && folders.length > 1" variant="secondary" class="ml-auto">
+            Primary
+          </Badge>
         </div>
       </template>
       <DropdownMenuItem @select="emit('addFolder')">

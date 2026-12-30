@@ -381,7 +381,7 @@ export const HOST_TOOLS: HostToolSpec[] = [
   {
     name: 'run_command',
     description:
-      'Run a shell command in a project folder and return its output and exit code. It cannot read input; use non-interactive flags. Background processes are stopped when it ends.',
+      'Run a shell command and return its output and exit code. Every command starts in the primary folder, or in the one named in folder: a cd does not carry over to the next command. It cannot read input; use non-interactive flags. Background processes are stopped when it ends.',
     effect: 'exec',
     parameters: {
       type: 'object',
@@ -389,7 +389,7 @@ export const HOST_TOOLS: HostToolSpec[] = [
         command: { type: 'string' },
         folder: {
           type: 'string',
-          description: 'Name of the folder to run in, if there are several. Default: the first',
+          description: 'Name of an additional folder to run in. Default: the primary folder',
         },
         timeout: { type: 'integer', description: 'Seconds' },
       },

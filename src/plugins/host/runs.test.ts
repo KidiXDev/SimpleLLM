@@ -443,6 +443,7 @@ describe('agent runs', () => {
           { name: 'write_file', args: { path: 'api/b.txt', content: 'hi' } },
           { name: 'write_file', args: { path: 'b.txt', content: 'hi' } },
           { name: 'run_command', args: { command: 'npm test', folder: 'api' } },
+          { name: 'run_command', args: { command: 'npm test' } },
           { name: 'run_command', args: { command: 'npm test', folder: 'web' } },
           { name: 'read_skill', args: { name: 'review' } },
         ],
@@ -462,14 +463,18 @@ describe('agent runs', () => {
     await chats.send(c, 'go')
 
     const items = toolItems(chats, c.id)
-    expect(items.map((i) => i.status)).toEqual(['done', 'error', 'done', 'error', 'done'])
+    expect(items.map((i) => i.status)).toEqual(['done', 'done', 'done', 'done', 'error', 'done'])
     expect(items[0]?.result).toBe('Wrote api/b.txt')
-    expect(items[1]?.result).toContain('Start the path with a folder: app/, api/')
-    expect(items[4]?.result).toBe('Skill folder: /home/skills/review\n\nBe kind.')
+    expect(items[1]?.result).toBe('Wrote app/b.txt')
+    expect(items[5]?.result).toBe('Skill folder: /home/skills/review\n\nBe kind.')
     expect(invoked('ws_write').map(([, args]) => args)).toMatchObject([
       { root: '/work/api', path: 'b.txt' },
+      { root: '/work/app', path: 'b.txt' },
     ])
-    expect(invoked('proc_run').map(([, args]) => args)).toMatchObject([{ root: '/work/api' }])
+    expect(invoked('proc_run').map(([, args]) => args)).toMatchObject([
+      { root: '/work/api' },
+      { root: '/work/app' },
+    ])
     expect(lastRun(chats, c.id)?.run?.changes).toEqual(['app/src/a.ts', 'api/src/a.ts'])
 
     await chats.revert(c, chats.messages[c.id]?.at(-1)?.id ?? '')

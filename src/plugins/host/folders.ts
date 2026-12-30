@@ -31,12 +31,12 @@ function named(paths: readonly string[]): WorkspaceFolder[] {
 }
 
 /**
- * The folders of a run. With one folder, paths are relative to it. With several, they start with a
- * folder's name, such as `api/src/main.ts`.
+ * The folders of a run, the primary one first. With one folder, paths are relative to it. With
+ * several, they start with a folder's name, such as `api/src/main.ts`, or are in the primary one.
  */
 export function createWorkspace(paths: readonly string[]) {
   const folders = named(paths)
-  const [first] = folders
+  const [primary] = folders
 
   function show(folder: WorkspaceFolder, path: string): string {
     if (folders.length === 1) return path
@@ -44,14 +44,16 @@ export function createWorkspace(paths: readonly string[]) {
   }
 
   function locate(path: string): { folder: WorkspaceFolder; path: string } {
-    if (!first) throw new Error('No folder selected')
+    if (!primary) throw new Error('No folder selected')
     if (folders.length === 1) {
-      return { folder: first, path: below(first.path, path) ?? clean(path) }
+      return { folder: primary, path: below(primary.path, path) ?? clean(path) }
     }
     for (const folder of folders) {
       const rest = below(folder.path, path) ?? below(folder.name, path)
       if (rest !== null) return { folder, path: rest }
     }
+    const rest = clean(path)
+    if (!isOutside(rest, primary.path)) return { folder: primary, path: rest }
     const names = folders.map((f) => `${f.name}/`).join(', ')
     throw new Error(`Start the path with a folder: ${names}`)
   }
@@ -68,15 +70,21 @@ export function createWorkspace(paths: readonly string[]) {
   }
 
   function byName(name: string): WorkspaceFolder {
-    const folder = name ? folders.find((f) => f.name === name) : first
+    const folder = name ? folders.find((f) => f.name === name) : primary
     if (!folder) throw new Error(`Unknown folder: ${name}`)
     return folder
   }
 
-  return { folders, root: first?.path ?? '', show, locate, match, byName }
+  return { folders, root: primary?.path ?? '', show, locate, match, byName }
 }
 
 export type Workspace = ReturnType<typeof createWorkspace>
+
+/** The folders with `path` as the primary one, which commands start in. */
+export const withPrimary = (folders: readonly string[], path: string) => [
+  path,
+  ...folders.filter((f) => f !== path),
+]
 
 /** Adds a folder to a project's list, unless one of them already contains it or lies inside it. */
 export function withFolder(folders: readonly string[], path: string): string[] {

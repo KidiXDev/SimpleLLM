@@ -60,12 +60,14 @@ const git = (folder) => `Git repository: ${folder.git ? 'yes' : 'no'}`
 
 /** @param {Folder[]} folders */
 function folderSection(folders) {
-  const [first] = folders
-  if (first && folders.length === 1) {
-    return `Folder: ${first.path}\n${git(first)}\nPaths are relative to the folder, and commands run in it.`
+  const [primary] = folders
+  if (primary && folders.length === 1) {
+    return `Folder: ${primary.path}\n${git(primary)}\nPaths are relative to the folder. Every command starts in it: a cd does not carry over to the next one.`
   }
-  const list = folders.map((f) => `- ${f.name}: ${f.path}. ${git(f)}`).join('\n')
-  return `The project has several folders:\n${list}\nStart every path with the folder's name, such as ${first?.name}/README.md. Commands run in the folder you name, with paths relative to it. A change can need work in more than one folder.`
+  const list = folders
+    .map((f) => `- ${f.name}${f === primary ? ' (primary)' : ''}: ${f.path}. ${git(f)}`)
+    .join('\n')
+  return `The project has a primary folder and additional ones:\n${list}\nStart every path with the folder's name, such as ${primary?.name}/README.md. Every command starts in the primary folder, unless you name another one in its folder argument, and uses paths relative to where it starts. A cd does not carry over to the next command. A change can need work in more than one folder.`
 }
 
 /** @param {SkillInfo[]} skills */

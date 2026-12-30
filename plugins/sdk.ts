@@ -86,7 +86,7 @@ export interface SkillInfo {
 }
 
 export interface ToolContext {
-  /** The chat's first folder, or an empty string when its mode has none. */
+  /** The chat's primary folder, or an empty string when its mode has none. */
   root: string
   folders: WorkspaceFolder[]
   signal: AbortSignal
@@ -127,10 +127,10 @@ export interface ChatMessage {
 
 export interface RunContext {
   readonly signal: AbortSignal
-  /** The chat's first folder, or an empty string when the mode has none. */
+  /** The chat's primary folder, or an empty string when the mode has none. */
   readonly root: string
   /**
-   * The chat's folders. With one, paths in `readFile`, `listDir` and tools are relative to it. With
+   * The chat's folders, the primary one first. With one, paths in `readFile`, `listDir` and tools are relative to it. With
    * several, they start with a folder's name, such as `api/src/main.ts`.
    */
   readonly folders: WorkspaceFolder[]
@@ -212,7 +212,7 @@ export interface ChatInfo {
   id: string
   title: string
   mode: string
-  /** The first of `folders`. */
+  /** The primary one of `folders`. */
   folder: string | null
   folders: string[]
   projectId: string | null

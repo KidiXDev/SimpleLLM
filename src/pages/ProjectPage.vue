@@ -14,6 +14,7 @@ import { useRouter } from 'vue-router'
 import ChatIcon from '@/components/ChatIcon.vue'
 import DeleteConfirmDialog from '@/components/DeleteConfirmDialog.vue'
 import PageHeader from '@/components/PageHeader.vue'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -30,7 +31,7 @@ import { useSkills } from '@/composables/useSkills'
 import { pickFiles, pickFolder, readTextFile, TEXT_FILE_ACCEPT } from '@/lib/files'
 import { reportError } from '@/lib/notify'
 import { newId, type Project } from '@/lib/types'
-import { folderName, withFolder } from '@/plugins/host/folders'
+import { folderName, withFolder, withPrimary } from '@/plugins/host/folders'
 import { useChats } from '@/stores/chats'
 import { usePlugins } from '@/stores/plugins'
 import { useProjects } from '@/stores/projects'
@@ -71,6 +72,11 @@ async function addFolder() {
   if (path && project.value) {
     await projects.setFolders(project.value, withFolder(project.value.folders, path))
   }
+}
+
+async function makePrimary(path: string) {
+  const p = project.value
+  if (p) await projects.setFolders(p, withPrimary(p.folders, path))
 }
 
 async function removeFolder(path: string) {
@@ -143,7 +149,7 @@ function newChat() {
           </div>
           <div v-if="project.folders.length" class="divide-y rounded-2xl border bg-card">
             <div
-              v-for="path in project.folders"
+              v-for="(path, i) in project.folders"
               :key="path"
               class="flex items-center gap-3 px-4 py-2 text-sm"
             >
@@ -152,6 +158,19 @@ function newChat() {
               <span class="flex-1 truncate font-mono text-xs text-muted-foreground">{{
                 path
               }}</span>
+              <template v-if="project.folders.length > 1">
+                <Badge v-if="i === 0" variant="secondary">Primary</Badge>
+                <Button
+                  v-else
+                  size="xs"
+                  variant="ghost"
+                  class="text-muted-foreground"
+                  :aria-label="`Make ${folderName(path)} primary`"
+                  @click="makePrimary(path).catch(reportError)"
+                >
+                  Make primary
+                </Button>
+              </template>
               <Button
                 size="icon-sm"
                 variant="ghost"

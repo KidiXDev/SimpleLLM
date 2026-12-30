@@ -73,7 +73,7 @@ A plugin can bring skills: `skills/<name>/SKILL.md`, with a `description` in its
 Register these on the `context` given to `activate`, before it finishes.
 
 - **Modes** answer the messages of a chat: `context.modes.register({ id, run(run) {} })`. `run.model.turn({ system, tools })` streams a model reply into the chat, `run.tools.call(call)` runs a tool the model asked for, and `run.write(text)` adds text without a model. [agent/main.js](agent/main.js) is a complete mode.
-  - `run.folders` lists the chat's folders. With one, paths are relative to it. With several, paths start with a folder's name, such as `api/src/main.ts`, and `run_command` takes the name in `folder`.
+  - `run.folders` lists the chat's folders, the primary one first. With one, paths are relative to it. With several, paths start with a folder's name, such as `api/src/main.ts`. Paths without one are in the primary folder. Every `run_command` call starts in the primary folder, unless it names another one in `folder`.
   - `run.skills()` lists the skills of plugins and those found in `.agents/skills` and `.claude/skills`, in the chat's folders and the user's home folder. Tell the model about them, and it can load one with the `read_skill` tool.
   - Skills and files that the user's message names, as `/name` and `@path`, are loaded before `run` is called. The model sees them as tool results.
 - **Tools** are offered to modes: `context.tools.register({ name, description, effect, parameters, run(args, tool) {} })`. `parameters` is a JSON Schema object. `effect` is `none`, `read`, `write`, `exec` or `network`, and needs the matching permission. `run` returns a string.

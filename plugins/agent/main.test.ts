@@ -124,7 +124,7 @@ describe('agent plugin', () => {
     ])
     await (await agentMode()).run(run)
     const system = requests[0]?.system ?? ''
-    expect(system).toContain('- app: /work/app')
+    expect(system).toContain('- app (primary): /work/app')
     expect(system).toContain('such as app/README.md')
     expect(system).toContain('# Project instructions (app/AGENTS.md)\nApp rules.')
     expect(system).toContain('# Project instructions (api/CLAUDE.md)\nApi rules.')
