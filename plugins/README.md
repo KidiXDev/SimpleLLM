@@ -24,7 +24,7 @@ module.exports = plugin
   "description": "Writes a draft, then improves it.",
   "publisher": "Example",
   "version": "1.0.0",
-  "host": "^1.1.0",
+  "host": "^1.3.0",
   "permissions": ["model"],
   "main": "main.js",
   "contributes": {
@@ -38,9 +38,12 @@ module.exports = plugin
 ```
 
 - `id`: lowercase letters, digits, dots and dashes. Must be unique.
-- `host`: the plugin API range the plugin works with. The current API is `1.1.0`.
-- `contributes.modes`: chat modes the plugin registers. With `"folder": true` the user chooses a folder first, and the mode can use file and command tools in it.
-- `contributes.settings`: shown in Settings while the plugin is on. Types are `number`, `text`, `boolean` and `select` (with `options`). Settings are stored as plain text, so do not use them for passwords. For plugins with a mode, number settings named `maxSteps` and `commandTimeout` also set the limits of a run.
+- `host`: the plugin API range the plugin works with. The current API is `1.3.0`.
+- `contributes.modes`: chat modes the plugin registers. With `"folder": true` the user chooses a folder or a project with folders first, and the mode can use file and command tools in them.
+- `contributes.settings`: shown on the plugin's own page, `/plugin/<id>`, which opens from **Settings → Plugins**. Types are `number`, `text` (`"multiline": true` gives a larger field), `boolean` and `select` (with `options`). Settings are stored as plain text, so do not use them for passwords. For plugins with a mode, the app reads these keys itself:
+  - `maxSteps` and `commandTimeout` (`number`): the limits of a run.
+  - `homeSkills` (`boolean`): whether skills from the user's home folder are used.
+  - `permission` (`select` with `auto`, `manual` or `plan`): the permission mode of new chats. Only for bundled plugins. Chats of other plugins start in `manual`.
 - `permissions`: shown to the user before the plugin turns on. A new version that asks for more is turned off until the user approves again.
 
 | Permission        | Allows                                                                     |
@@ -57,13 +60,24 @@ module.exports = plugin
 
 `storage`, `settings` and `ui` need no permission.
 
+## Skills
+
+A plugin can bring skills: `skills/<name>/SKILL.md`, with a `description` in its header. Other files of the skill go in the same folder, and must be Markdown in a bundled plugin. The [agent](agent/skills) has `init` and `commit`.
+
+- They are available in every mode that works in folders while the plugin is on. The user can turn each one off on the plugin's page.
+- A skill with the same name in the project or in the home folder is used instead.
+- With `disable-model-invocation: true` in the header, only the user can start the skill.
+
 ## Contributions
 
 Register these on the `context` given to `activate`, before it finishes.
 
 - **Modes** answer the messages of a chat: `context.modes.register({ id, run(run) {} })`. `run.model.turn({ system, tools })` streams a model reply into the chat, `run.tools.call(call)` runs a tool the model asked for, and `run.write(text)` adds text without a model. [agent/main.js](agent/main.js) is a complete mode.
+  - `run.folders` lists the chat's folders. With one, paths are relative to it. With several, paths start with a folder's name, such as `api/src/main.ts`, and `run_command` takes the name in `folder`.
+  - `run.skills()` lists the skills of plugins and those found in `.agents/skills` and `.claude/skills`, in the chat's folders and the user's home folder. Tell the model about them, and it can load one with the `read_skill` tool.
+  - Skills and files that the user's message names, as `/name` and `@path`, are loaded before `run` is called. The model sees them as tool results.
 - **Tools** are offered to modes: `context.tools.register({ name, description, effect, parameters, run(args, tool) {} })`. `parameters` is a JSON Schema object. `effect` is `none`, `read`, `write`, `exec` or `network`, and needs the matching permission. `run` returns a string.
-- **Commands** appear in the places listed in `menus`: `palette` (the default, Ctrl+K), `chat` (a chat's menu) and `message` (a message's menu).
+- **Commands** appear in the places listed in `menus`: `palette` (the default, Ctrl+K), `chat` (a chat's menu), `message` (a message's menu) and `composer` (typed as `/id` in the message box).
 - **Views** are pages listed in the sidebar and the command palette. `html` is the page body. Its scripts send messages with `simplellm.post(message)` and receive them with `simplellm.onMessage(handler)`. The plugin answers with `view.post(message)` while it handles a message. The page can use the app's colors through CSS variables such as `--background`, `--foreground`, `--muted-foreground`, `--primary`, `--border` and `--radius`.
 
 ## API
@@ -83,6 +97,7 @@ Every call returns a promise and rejects with an error when a permission is miss
 
 - Plugins run in a Web Worker. They have no access to the page, the network, files or the app's storage except through this API. Views run in a sandboxed frame with inline scripts, styles and `data:` images only.
 - Private chats and provider addresses and keys are never available through `chats` and `models`. A menu command run on a private chat does receive that chat.
-- `files` and `process` only accept the folder of a chat, or one the user picked through `files.pickFolder` since the plugin was turned on.
+- `files` and `process` only accept the folders of a chat, or one the user picked through `files.pickFolder` since the plugin was turned on.
 - While the plugin is running a mode or a tool, `files.write`, `process.run` and `web` are refused. Use `tools.call` there, so that the chat's permission mode, approvals and undo apply.
+- Chats a plugin creates ask the user before changes and commands. `chats.send` to a chat the user has set to Auto also needs `workspace:write` and `process:exec`.
 - `process.run` uses `cmd.exe` on Windows and `sh` elsewhere.

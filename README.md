@@ -12,6 +12,7 @@ Local-first desktop client for OpenAI-compatible LLM APIs. Tauri 2 + Vue 3 + sha
 - Context limit that drops the oldest messages to fit, and token usage per reply
 - Pinned and archived chats, search across message text, command palette (Ctrl+K)
 - Chat import (SimpleLLM JSON or SillyTavern JSONL), zip backup and restore
+- An agent that works across the folders of a project, follows its AGENTS.md and skills, takes `@file` mentions and images, and can undo its file changes
 - Plugins that add chat modes, tools, commands, views and settings, including the bundled Agent. See [plugins](plugins)
 - Data in local SQLite; API keys in the OS keychain
 
