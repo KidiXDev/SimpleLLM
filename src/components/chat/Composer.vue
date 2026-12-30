@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ArrowUpIcon, GlobeIcon, PaperclipIcon, SquareIcon } from '@lucide/vue'
-import { watchDebounced } from '@vueuse/core'
+import { useResizeObserver, watchDebounced } from '@vueuse/core'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 
 import {
@@ -14,7 +14,7 @@ import { usePet } from '@/composables/usePet'
 import { pickFiles, readAsDataUrl, readTextFile, TEXT_FILE_ACCEPT } from '@/lib/files'
 import { reportError } from '@/lib/notify'
 import type { Attachment } from '@/lib/types'
-import { mention, openMention } from '@/plugins/host/references'
+import { mention, openMention, splitReferences } from '@/plugins/host/references'
 import { useSettings } from '@/stores/settings'
 
 import AttachmentChips from './AttachmentChips.vue'
@@ -105,10 +105,13 @@ const typed = computed(() =>
   props.files && !dismissed.value ? openMention(text.value.slice(0, caret.value)) : null,
 )
 const paths = ref<string[]>([])
+/** Paths seen in search results, so that only mentions of real files are colored. */
+const known = ref(new Set<string>())
 watchDebounced(
   () => typed.value?.query,
   async (query) => {
     const found = query === undefined ? [] : await props.files?.find(query).catch(() => [])
+    for (const path of found ?? []) known.value.add(path)
     if (typed.value?.query === query) paths.value = found ?? []
   },
   { debounce: 80 },
@@ -130,6 +133,33 @@ watch(
   (i) => document.querySelector(`#composer-option-${i}`)?.scrollIntoView({ block: 'nearest' }),
   { flush: 'post' },
 )
+
+const INPUT_CLASS = 'max-h-60 min-h-14 px-4 pt-3.5 pb-1 text-[0.9375rem]'
+const PART_CLASS = {
+  command: 'text-emerald-700 dark:text-emerald-400',
+  mention: 'text-sky-700 dark:text-sky-400',
+}
+
+const parts = computed(() =>
+  splitReferences(text.value, {
+    command: (name, leading) =>
+      props.commands.some((c) => c.name === name && (leading || c.text !== undefined)),
+    path: (path) => !!props.files && (known.value.has(path) || known.value.has(`${path}/`)),
+  }),
+)
+const composing = ref(false)
+/** A textarea has one color, so a copy of its text on top shows the colored parts. */
+const colored = computed(() => !composing.value && parts.value.some((p) => p.kind))
+const overlay = useTemplateRef<HTMLElement>('overlay')
+
+function alignOverlay() {
+  const input = textarea.value?.$el
+  if (!input || !overlay.value) return
+  overlay.value.style.width = `${input.clientWidth}px`
+  overlay.value.scrollTop = input.scrollTop
+}
+watch([parts, colored], alignOverlay, { flush: 'post' })
+useResizeObserver(() => textarea.value?.$el, alignOverlay)
 
 async function pickCommand(command: SlashCommand) {
   if (command.text !== undefined) return insert(command.text)
@@ -193,7 +223,7 @@ function onMenuKey(event: KeyboardEvent): boolean {
 
 /** Runs a command written before the message, as in `/plan add tests`, and returns the rest. */
 async function runLeading(value: string): Promise<string> {
-  const [, name, rest = ''] = /^\/(\S+)\s+([\s\S]+)$/.exec(value) ?? []
+  const [, name, rest = ''] = /^\/(\S+)(?:\s+([\s\S]+))?$/.exec(value) ?? []
   const command = props.commands.find((c) => c.run && c.name === name)
   if (!command) return value
   await command.run?.()
@@ -203,7 +233,10 @@ async function runLeading(value: string): Promise<string> {
 async function submit() {
   if (props.running) return
   const value = await runLeading(text.value.trim())
-  if (!value && !attachments.value.length) return
+  if (!value && !attachments.value.length) {
+    text.value = ''
+    return
+  }
   emit('send', value, attachments.value)
   text.value = ''
   attachments.value = []
@@ -250,21 +283,37 @@ function onKeydown(event: KeyboardEvent) {
     <InputGroupAddon v-if="attachments.length" align="block-start" class="flex-wrap gap-2">
       <AttachmentChips :files="attachments" removable @remove="attachments.splice($event, 1)" />
     </InputGroupAddon>
-    <InputGroupTextarea
-      ref="textarea"
-      v-model="text"
-      role="combobox"
-      aria-controls="composer-menu"
-      :aria-expanded="matches.length > 0"
-      :aria-activedescendant="matches.length ? `composer-option-${highlighted}` : undefined"
-      class="max-h-60 min-h-14 px-4 pt-3.5 pb-1 text-[0.9375rem]"
-      :placeholder="placeholder ?? 'Message'"
-      @keydown="onKeydown"
-      @input="onInput"
-      @keyup="trackCaret"
-      @click="trackCaret"
-      @paste="onPaste"
-    />
+    <div class="relative w-full">
+      <InputGroupTextarea
+        ref="textarea"
+        v-model="text"
+        role="combobox"
+        aria-controls="composer-menu"
+        :aria-expanded="matches.length > 0"
+        :aria-activedescendant="matches.length ? `composer-option-${highlighted}` : undefined"
+        :class="[INPUT_CLASS, colored && 'text-transparent caret-foreground']"
+        :placeholder="placeholder ?? 'Message'"
+        @keydown="onKeydown"
+        @input="onInput"
+        @keyup="trackCaret"
+        @click="trackCaret"
+        @paste="onPaste"
+        @scroll="alignOverlay"
+        @compositionstart="composing = true"
+        @compositionend="composing = false"
+      />
+      <div
+        v-if="colored"
+        ref="overlay"
+        aria-hidden="true"
+        class="pointer-events-none absolute inset-y-0 left-0 overflow-hidden wrap-break-word whitespace-pre-wrap md:text-sm"
+        :class="INPUT_CLASS"
+      >
+        <span v-for="(part, i) in parts" :key="i" :class="part.kind && PART_CLASS[part.kind]">{{
+          part.text
+        }}</span>&#8203;
+      </div>
+    </div>
     <InputGroupAddon align="block-end" class="gap-1 px-2.5 pb-2.5">
       <Tooltip>
         <TooltipTrigger as-child>
