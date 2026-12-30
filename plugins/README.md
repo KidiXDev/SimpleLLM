@@ -60,12 +60,25 @@ module.exports = plugin
 
 `storage`, `settings` and `ui` need no permission.
 
+## Data folder
+
+Each plugin has a folder for its data on the user's computer, `~/.config/simplellm/plugins/<plugin id>/`. On Windows, `~` is `C:\Users\<name>`.
+
+| Path                       | Content                                                                           |
+| -------------------------- | --------------------------------------------------------------------------------- |
+| `config.json`              | The settings the user changed, by key. `"skill:<name>": false` turns a skill off. |
+| `storage.json`             | What the plugin saves with `context.storage`.                                     |
+| `skills/<name>/SKILL.md`   | Skills the user adds for this plugin.                                             |
+| `sessions/<chat id>.jsonl` | The chats in the plugin's modes, one message per line.                            |
+
+`config.json` and `skills/` can be edited while the app is open, and are read again when its window gets the focus. A plugin whose `config.json` is not valid JSON does not start. Which plugins are on, the permissions the user approved and the list of chats stay in the app's database.
+
 ## Skills
 
 A plugin can bring skills: `skills/<name>/SKILL.md`, with a `description` in its header. Other files of the skill go in the same folder, and must be Markdown in a bundled plugin. The [agent](agent/skills) has `init` and `commit`.
 
 - They are available in every mode that works in folders while the plugin is on. The user can turn each one off on the plugin's page.
-- A skill with the same name in the project or in the home folder is used instead.
+- A skill with the same name in the project, in the home folder or in the plugin's data folder is used instead.
 - With `disable-model-invocation: true` in the header, only the user can start the skill.
 
 ## Contributions
