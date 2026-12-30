@@ -1,5 +1,6 @@
-// A small POSIX-ish shell splitter for permission checks. It is deliberately conservative:
+// A small shell splitter for permission checks, for sh and cmd.exe. It is deliberately conservative:
 // anything it cannot classify is treated as a normal command that needs approval.
+// shortcut: judges the text of a command, not what a script it starts does; a sandbox would.
 
 export interface Segment {
   words: string[]
@@ -20,9 +21,12 @@ const newSegment = (piped: boolean): Segment => ({
   redirectTargets: [],
 })
 
-const HARMLESS_TARGETS = new Set(['/dev/null', '/dev/stdout', '/dev/stderr'])
+const HARMLESS_TARGETS = new Set(['/dev/null', '/dev/stdout', '/dev/stderr', 'nul', 'NUL'])
 
-export function splitCommand(command: string): Segment[] {
+const onWindows = (cwd: string) => /^[A-Za-z]:/.test(cwd)
+
+export function splitCommand(command: string, windows = false): Segment[] {
+  const escape = windows ? '^' : '\\'
   const segments: Segment[] = []
   let seg = newSegment(false)
   let word = ''
@@ -54,7 +58,7 @@ export function splitCommand(command: string): Segment[] {
       else word += ch
       continue
     }
-    if (ch === '\\') {
+    if (ch === escape && !(windows && quote)) {
       word += next
       inWord = true
       i++
@@ -72,7 +76,7 @@ export function splitCommand(command: string): Segment[] {
       else word += ch
       continue
     }
-    if (ch === "'" || ch === '"') {
+    if (ch === '"' || (ch === "'" && !windows)) {
       quote = ch
       inWord = true
       continue
@@ -125,9 +129,32 @@ export function splitCommand(command: string): Segment[] {
   return segments
 }
 
-/** The words after leading VAR=value assignments. */
+/** cmd.exe ignores case and marks flags with a slash; both become the form used for sh. */
+const fromWindows = (seg: Segment): Segment => ({
+  ...seg,
+  words: seg.words.map((w, i) =>
+    i
+      ? w.replace(/^\/(?=[A-Za-z?](:|$))/, '-')
+      : w.toLowerCase().replace(/^@|\.(exe|cmd|bat)$/g, ''),
+  ),
+})
+
+const PREFIXES = new Set([
+  '!',
+  'call',
+  'command',
+  'do',
+  'else',
+  'env',
+  'exec',
+  'nohup',
+  'then',
+  'time',
+])
+
+/** The words after leading VAR=value assignments and words that only start another command. */
 const commandWords = (seg: Segment) => {
-  const start = seg.words.findIndex((w) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w))
+  const start = seg.words.findIndex((w) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w) && !PREFIXES.has(w))
   return start === -1 ? [] : seg.words.slice(start)
 }
 
@@ -138,12 +165,14 @@ const SAFE = new Set([
   'cut',
   'date',
   'diff',
+  'dir',
   'dirname',
   'du',
   'echo',
   'false',
   'file',
   'find',
+  'findstr',
   'git',
   'grep',
   'head',
@@ -162,6 +191,7 @@ const SAFE = new Set([
   'uname',
   'uniq',
   'wc',
+  'where',
   'which',
   'whoami',
 ])
@@ -202,15 +232,21 @@ function isSafe(seg: Segment): boolean {
 const ALWAYS_RISKY = new Set([
   'chown',
   'dd',
+  'diskpart',
   'doas',
   'eval',
+  'format',
   'halt',
+  'icacls',
   'mkfs',
   'poweroff',
   'reboot',
+  'reg',
+  'runas',
   'shutdown',
   'su',
   'sudo',
+  'takeown',
 ])
 const INTERPRETERS = new Set([
   'sh',
@@ -223,15 +259,30 @@ const INTERPRETERS = new Set([
   'perl',
   'ruby',
 ])
-const BROAD_TARGETS = new Set(['/', '~', '.', '..', '*', './*', '~/'])
+const BROAD_TARGETS = new Set(['/', '~', '.', '..', '*', './*', '~/', '*.*', '.\\*'])
 
-function isRisky(seg: Segment): boolean {
+const RECURSIVE_DELETE: Record<string, RegExp> = {
+  rm: /^(-[a-zA-Z]*[rR]|--recursive$)/,
+  del: /^-s/i,
+  erase: /^-s/i,
+  rd: /^-s/i,
+  rmdir: /^-s/i,
+}
+
+/** Whether a shell gets its commands as text, which this check does not look into. */
+function runsInlineScript(cmd: string, args: string[]): boolean {
+  if (['cmd', 'powershell', 'pwsh'].includes(cmd)) return !args.some((a) => /^-file$/i.test(a))
+  return ['sh', 'bash', 'zsh', 'fish'].includes(cmd) && args.some((a) => /^-[a-z]*c$/.test(a))
+}
+
+function isRisky(seg: Segment, cwd: string, roots: readonly string[]): boolean {
   const words = commandWords(seg)
   const [cmd = '', ...args] = words
   if (ALWAYS_RISKY.has(cmd) || cmd.startsWith('mkfs')) return true
   if (seg.piped && INTERPRETERS.has(cmd)) return true
-  if (cmd === 'rm' && args.some((a) => /^-[a-zA-Z]*[rR]/.test(a) || a === '--recursive')) {
-    return args.some((a) => BROAD_TARGETS.has(a))
+  if (runsInlineScript(cmd, args)) return true
+  if (args.some((a) => RECURSIVE_DELETE[cmd]?.test(a))) {
+    return args.some((a) => BROAD_TARGETS.has(a) || roots.some((root) => contains(a, root, cwd)))
   }
   if (cmd !== 'git') return false
   const sub = gitSubcommand(words)
@@ -244,15 +295,27 @@ function isRisky(seg: Segment): boolean {
 const FILE_COMMANDS = new Set([
   'cat',
   'cd',
+  'chdir',
   'chmod',
+  'copy',
   'cp',
+  'del',
+  'erase',
   'ln',
+  'md',
   'mkdir',
+  'mklink',
+  'move',
   'mv',
+  'rd',
+  'ren',
   'rm',
   'rmdir',
+  'robocopy',
   'tee',
   'touch',
+  'type',
+  'xcopy',
 ])
 
 function normalize(parts: string[]): string[] {
@@ -264,26 +327,32 @@ function normalize(parts: string[]): string[] {
   return out
 }
 
-/** Lexically checks whether `path` (relative to `root`) leaves it; ~ and $HOME always count. */
-export function isOutside(path: string, root: string): boolean {
-  if (HARMLESS_TARGETS.has(path)) return false
-  if (/^(~|\$HOME|\$\{HOME\})/.test(path)) return true
-  const sep = /[\\/]+/
-  const rootParts = normalize(root.split(sep))
-  const absolute = path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path)
-  if (!absolute && !path.split(sep).includes('..')) return false
-  const parts = normalize(absolute ? path.split(sep) : [...rootParts, ...path.split(sep)])
-  const caseFold = /^[A-Za-z]:/.test(root)
-  const same = (a = '', b = '') => (caseFold ? a.toLowerCase() === b.toLowerCase() : a === b)
-  return parts.length < rootParts.length || rootParts.some((p, i) => !same(p, parts[i]))
+const SEPARATOR = /[\\/]+/
+const isAbsolute = (path: string) => /^([\\/]|[A-Za-z]:)/.test(path)
+
+/** Lexically checks whether `path` is `folder` or lies in it. Relative paths start at `cwd`. */
+function contains(folder: string, path: string, cwd: string): boolean {
+  const resolved = (p: string) =>
+    normalize((isAbsolute(p) ? p : `${cwd}/${p}`).split(SEPARATOR)).map((part) =>
+      onWindows(cwd) ? part.toLowerCase() : part,
+    )
+  const parts = resolved(path)
+  return resolved(folder).every((part, i) => part === parts[i])
 }
 
-function outsidePaths(seg: Segment, root: string): string[] {
+/** Whether `path`, relative to `cwd`, is in none of the `roots`; ~ and $HOME always count. */
+export function isOutside(path: string, cwd: string, roots: readonly string[] = [cwd]): boolean {
+  if (HARMLESS_TARGETS.has(path)) return false
+  if (/^(~|\$HOME|\$\{HOME\}|%\w+%)/.test(path)) return true
+  return !roots.some((root) => contains(root, path, cwd))
+}
+
+function outsidePaths(seg: Segment, cwd: string, roots: readonly string[]): string[] {
   const [cmd = '', ...args] = commandWords(seg)
   const candidates = FILE_COMMANDS.has(cmd)
     ? args.filter((a) => !a.startsWith('-')).map((a) => a.replace(/^--?[\w-]+=/, ''))
     : []
-  return [...candidates, ...seg.redirectTargets].filter((p) => isOutside(p, root))
+  return [...candidates, ...seg.redirectTargets].filter((p) => isOutside(p, cwd, roots))
 }
 
 const THREE_WORD = new Set(['npm run', 'pnpm run', 'yarn run', 'bun run', 'docker compose'])
@@ -307,13 +376,20 @@ export interface CommandAnalysis {
   rules: (string | null)[]
 }
 
-export function analyzeCommand(command: string, root: string): CommandAnalysis {
-  const segments = splitCommand(command)
+/** Judges a command that runs in `cwd` and may use every folder in `roots`. */
+export function analyzeCommand(
+  command: string,
+  cwd: string,
+  roots: readonly string[] = [cwd],
+): CommandAnalysis {
+  const windows = onWindows(cwd)
+  const split = splitCommand(command, windows)
+  const segments = windows ? split.map(fromWindows) : split
   const unsafe = segments.filter((s) => !isSafe(s))
   return {
     safe: segments.length > 0 && unsafe.length === 0,
-    risky: segments.some(isRisky),
-    outside: segments.flatMap((s) => outsidePaths(s, root)),
+    risky: segments.some((s) => isRisky(s, cwd, roots)),
+    outside: segments.flatMap((s) => outsidePaths(s, cwd, roots)),
     rules: unsafe.map(rulePrefix),
   }
 }
