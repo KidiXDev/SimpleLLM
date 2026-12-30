@@ -21,6 +21,7 @@ vi.mock('vue-sonner', () => ({ toast: vi.fn() }))
 const files: Record<string, string> = {}
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(async (cmd: string, args: { root: string; path: string }) => {
+    if (cmd === 'skill_files') return null
     const content = files[`${args.root}/${args.path}`]
     if (cmd !== 'ws_read' || content === undefined) throw new Error('No such file')
     return { path: args.path, content, mtime: 1 }
@@ -152,7 +153,9 @@ describe('plugin registry', () => {
     await expect(plugins.addLocal('/dev/hello')).rejects.toThrow('already installed')
 
     await plugins.setEnabled('local.hello', true, true)
-    expect(plugins.menuCommands('chat')).toEqual([{ key: 'local.hello:hello', label: 'Hello' }])
+    expect(plugins.menuCommands('chat')).toEqual([
+      { key: 'local.hello:hello', id: 'hello', label: 'Hello' },
+    ])
 
     localFolder('/dev/hello', {}, 'Hello again')
     await plugins.reloadLocal('local.hello')
@@ -165,6 +168,45 @@ describe('plugin registry', () => {
       root: '/dev/hello',
       path: 'main.js',
     })
+  })
+
+  it('offers the skills of running plugins that are not turned off', async () => {
+    const plugins = usePlugins()
+    const names = async () => (await plugins.skillsFor('agent', ['/work'])).map((s) => s.name)
+    await expect(names()).resolves.toEqual([])
+    await plugins.setEnabled('simplellm.agent', true, true)
+    await expect(names()).resolves.toEqual(['commit', 'init'])
+    await plugins.setSkill('simplellm.agent', 'init', false)
+    await expect(names()).resolves.toEqual(['commit'])
+
+    expect(vi.mocked(invoke)).toHaveBeenLastCalledWith('skill_files', {
+      roots: ['/work'],
+      home: true,
+    })
+    await plugins.saveSetting('simplellm.agent', 'homeSkills', false)
+    await names()
+    expect(vi.mocked(invoke)).toHaveBeenLastCalledWith('skill_files', {
+      roots: ['/work'],
+      home: false,
+    })
+  })
+
+  it('starts chats with the permission set for the Agent, and in Manual for other plugins', async () => {
+    const plugins = usePlugins()
+    expect(plugins.defaultPermission('agent')).toBe('auto')
+    await plugins.saveSetting('simplellm.agent', 'permission', 'plan')
+    expect(plugins.defaultPermission('agent')).toBe('plan')
+
+    const options = [{ value: 'auto', label: 'Auto' }]
+    const eager = testManifest('local.eager', {
+      contributes: {
+        modes: [{ id: 'eager', label: 'Eager', folder: true }],
+        settings: [{ key: 'permission', label: 'P', type: 'select', default: 'auto', options }],
+      },
+    })
+    plugins.plugins.push({ manifest: eager, activate: vi.fn() })
+    plugins.local['local.eager'] = '/dev/eager'
+    expect(plugins.defaultPermission('eager')).toBe('manual')
   })
 
   it('keeps folders that fail to load listed with their error', async () => {

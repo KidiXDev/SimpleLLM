@@ -25,7 +25,7 @@ export type SettingValue = string | number | boolean
 
 export type SettingSpec = { key: string; label: string } & (
   | { type: 'number'; default: number; min: number; max: number }
-  | { type: 'text'; default: string }
+  | { type: 'text'; default: string; multiline?: boolean }
   | { type: 'boolean'; default: boolean }
   | { type: 'select'; default: string; options: { value: string; label: string }[] }
 )
@@ -70,9 +70,25 @@ export interface ToolOutcome {
   result: string
 }
 
+/** One of the folders a chat works in. */
+export interface WorkspaceFolder {
+  /** Unique among the chat's folders. */
+  name: string
+  /** Absolute path. */
+  path: string
+}
+
+export interface SkillInfo {
+  name: string
+  description: string
+  /** False when the skill should only be used when the user asks for it. */
+  automatic: boolean
+}
+
 export interface ToolContext {
-  /** The chat's folder, or an empty string when its mode has none. */
+  /** The chat's first folder, or an empty string when its mode has none. */
   root: string
+  folders: WorkspaceFolder[]
   signal: AbortSignal
   output(chunk: string): void
   todos(items: Todo[]): Promise<void>
@@ -111,8 +127,13 @@ export interface ChatMessage {
 
 export interface RunContext {
   readonly signal: AbortSignal
-  /** The chat's folder, or an empty string when the mode has none. */
+  /** The chat's first folder, or an empty string when the mode has none. */
   readonly root: string
+  /**
+   * The chat's folders. With one, paths in `readFile`, `listDir` and tools are relative to it. With
+   * several, they start with a folder's name, such as `api/src/main.ts`.
+   */
+  readonly folders: WorkspaceFolder[]
   /** The user can switch it while the run is going. */
   permission(): Promise<Permission>
   /** The chat up to and including the message this run answers. */
@@ -120,6 +141,11 @@ export interface RunContext {
   /** Returns null when the file cannot be read. */
   readFile(path: string): Promise<string | null>
   listDir(path: string, depth: number): Promise<string[]>
+  /**
+   * Skills in the chat's folders and the user's home folder, and those of plugins. The read_skill
+   * tool loads one. The app loads the ones the user names as `/name` before the run starts.
+   */
+  skills(): Promise<SkillInfo[]>
   /** Adds text to the reply without asking a model. */
   write(text: string): void
   /** Streams one model reply into the chat, with the chat's history and earlier tool results. */
@@ -156,12 +182,12 @@ export interface CommandContext {
   newChat(mode: string): Promise<void>
 }
 
-export type CommandMenu = 'palette' | 'chat' | 'message'
+export type CommandMenu = 'palette' | 'chat' | 'message' | 'composer'
 
 export interface CommandSpec {
   id: string
   label: string
-  /** Where the command appears. Defaults to the command palette. */
+  /** Where the command appears. Defaults to the command palette. In 'composer' it is `/id`. */
   menus?: CommandMenu[]
   run(context: CommandContext): void | Promise<void>
 }
@@ -186,7 +212,9 @@ export interface ChatInfo {
   id: string
   title: string
   mode: string
+  /** The first of `folders`. */
   folder: string | null
+  folders: string[]
   projectId: string | null
   pinned: boolean
   archived: boolean
@@ -197,7 +225,8 @@ export interface ChatInfo {
 export interface LibraryItems {
   prompts: { id: string; command: string; content: string }
   personas: { id: string; name: string; description: string }
-  projects: { id: string; name: string; instructions: string }
+  /** Only the user can change `folders`. */
+  projects: { id: string; name: string; instructions: string; folders: string[] }
   workspaces: { id: string; name: string; systemPrompt: string }
   /** `card` is a character card in the V3 format; V1 and V2 cards are converted when saved. */
   characters: { id: string; card: unknown }
@@ -221,7 +250,10 @@ export interface PluginContext {
   chats: {
     list(): Promise<ChatInfo[]>
     get(id: string): Promise<ChatSnapshot | null>
-    /** Returns the new chat's id. `folder` must be one this plugin can use, see `files`. */
+    /**
+     * Returns the new chat's id. `folder` must be one this plugin can use, see `files`. The user
+     * approves changes and commands in it until they switch it to Auto.
+     */
     create(options?: {
       mode?: string
       title?: string
@@ -230,7 +262,10 @@ export interface PluginContext {
       workspaceId?: string
       characterId?: string
     }): Promise<string>
-    /** Sends a message as the user and resolves with the reply. */
+    /**
+     * Sends a message as the user and resolves with the reply. A chat in Auto mode runs without
+     * approvals, so sending to one also needs the workspace:write and process:exec permissions.
+     */
     send(id: string, text: string): Promise<string>
     update(
       id: string,

@@ -120,6 +120,7 @@ describe('buildMessages', () => {
           id: 'pr',
           name: 'P',
           instructions: 'Be brief',
+          folders: [],
           workspaceId: null,
           files: [{ name: 'notes.md', content: 'fact' }],
         },

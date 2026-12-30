@@ -20,9 +20,11 @@ import {
 import { buildMessages, estimateTokens, fitToolResults, type PromptContext } from '@/lib/prompt'
 import { WEB_SEARCH } from '@/lib/tools'
 import {
+  activeVariant,
   chatMessage,
   newId,
   type AgentRun,
+  type Checkpoint,
   type Conversation,
   type Effect,
   type Message,
@@ -30,8 +32,10 @@ import {
   type Variant,
 } from '@/lib/types'
 import { HOST, usePlugins } from '@/stores/plugins'
+import { useProjects } from '@/stores/projects'
 import { useSettings } from '@/stores/settings'
 
+import { createWorkspace, type Workspace } from './folders'
 import {
   decide,
   offered,
@@ -39,7 +43,16 @@ import {
   validateArgs,
   type PermissionRequest,
 } from './policy'
-import { listFiles, readText, type HostToolContext, type HostToolSpec } from './tools'
+import { mentionedPaths, slashNames } from './references'
+import {
+  LIST_DIR,
+  listWorkspace,
+  READ_FILE,
+  READ_SKILL,
+  readText,
+  type HostToolContext,
+  type HostToolSpec,
+} from './tools'
 
 export interface RunInput {
   conversation: Conversation
@@ -55,6 +68,7 @@ export interface RunInput {
 const HARD_STEP_LIMIT = 200
 const MAX_RESULT_CHARS = 30_000
 const REPEAT_LIMIT = 3
+const MAX_MENTIONS = 20
 const COMPACT_AT = 0.8
 const MIN_TURNS_TO_COMPACT = 2
 const MAX_TRANSCRIPT_RESULT = 2_000
@@ -106,25 +120,43 @@ function finalText(run: AgentRun): string {
     .join('')
 }
 
-/** Checkpoint of the folder before the run, so its file changes can be reverted. */
-async function snapshot(c: Conversation, root: string, run: AgentRun) {
-  if (c.private || run.snapshot) return
-  try {
-    run.snapshot = await invoke<string>('snapshot_track', { id: c.id, root })
-  } catch (e) {
-    console.warn('Snapshot unavailable', e)
+/** Runs saved before projects could have several folders keep a single checkpoint. */
+const savedCheckpoints = (c: Conversation, run: AgentRun): Checkpoint[] | undefined =>
+  run.checkpoints ??
+  (run.snapshot && c.agent?.root
+    ? [{ id: c.id, root: c.agent.root, tree: run.snapshot, files: run.changes ?? [] }]
+    : undefined)
+
+/** Checkpoints of the folders before the run, so its file changes can be reverted. */
+async function takeCheckpoints(c: Conversation, workspace: Workspace, run: AgentRun) {
+  if (c.private) return
+  run.checkpoints = savedCheckpoints(c, run) ?? []
+  if (run.checkpoints.length) return
+  for (const [i, { path: root }] of workspace.folders.entries()) {
+    const id = i ? `${c.id}-${i}` : c.id
+    try {
+      const tree = await invoke<string>('snapshot_track', { id, root })
+      run.checkpoints.push({ id, root, tree, files: [] })
+    } catch (e) {
+      console.warn('Snapshot unavailable', e)
+    }
   }
 }
 
-async function collectChanges(c: Conversation, root: string, run: AgentRun) {
-  if (!run.snapshot) return
-  try {
-    const from = run.snapshot
-    run.changes = await invoke<string[]>('snapshot_changes', { id: c.id, root, from })
-    if (run.changes.length) run.reverted = false
-  } catch (e) {
-    console.warn('Could not list changes', e)
+async function collectChanges(workspace: Workspace, run: AgentRun) {
+  const changes: string[] = []
+  for (const checkpoint of run.checkpoints ?? []) {
+    const { id, root, tree: from } = checkpoint
+    try {
+      checkpoint.files = await invoke<string[]>('snapshot_changes', { id, root, from })
+    } catch (e) {
+      console.warn('Could not list changes', e)
+    }
+    const folder = workspace.folders.find((f) => f.path === root)
+    changes.push(...checkpoint.files.map((f) => (folder ? workspace.show(folder, f) : f)))
   }
+  run.changes = changes
+  if (changes.length) run.reverted = false
 }
 
 export async function runMode(input: RunInput): Promise<void> {
@@ -137,16 +169,18 @@ export async function runMode(input: RunInput): Promise<void> {
   if (!modePlugin)
     throw new Error(`Enable ${plugins.modeInfo(modeId)?.label ?? modeId} in Settings`)
   const { manifest } = modePlugin
-  const folder = plugins.modeInfo(modeId)?.folder
-  if (folder && !c.agent?.root) throw new Error('Choose a folder first')
+  const inFolders = plugins.modeInfo(modeId)?.folder
+  const workspace = createWorkspace(inFolders ? useProjects().foldersOf(c) : [])
+  const { root, folders } = workspace
+  if (inFolders && !root) throw new Error('Choose a folder first')
 
-  const root = (folder && c.agent?.root) || ''
   // chats.update replaces c.agent, and the user may switch modes mid-run.
   const permission = () => c.agent?.permission ?? 'manual'
   variant.run ??= { permission: permission(), status: 'running', items: [] }
   const run = variant.run
   run.status = 'running'
   run.permission = permission()
+  run.startedAt = Date.now()
 
   const search = c.webSearch ? await settings.webSearchConfig() : null
   const maxSteps = Math.min(Number(plugins.setting(manifest.id, 'maxSteps')) || 50, HARD_STEP_LIMIT)
@@ -158,7 +192,13 @@ export async function runMode(input: RunInput): Promise<void> {
   let steps = 0
   let lastPrompt = 0
   let canCompact = true
-  if (root) await snapshot(c, root, run)
+  if (root) await takeCheckpoints(c, workspace, run)
+  const skills = root
+    ? await plugins.skillsFor(
+        modeId,
+        folders.map((f) => f.path),
+      )
+    : []
 
   function requirePermission(needed: PluginPermission) {
     if (!manifest.permissions.includes(needed)) {
@@ -174,6 +214,7 @@ export async function runMode(input: RunInput): Promise<void> {
       const needed = REQUIRED_PERMISSION[spec.effect]
       if (!owner || (needed && !owner.permissions.includes(needed))) return false
       if (spec.name === WEB_SEARCH && !search) return false
+      if (spec.name === READ_SKILL && !skills.length) return false
       return offered(permission(), spec.effect)
     })
 
@@ -255,7 +296,7 @@ export async function runMode(input: RunInput): Promise<void> {
   }
 
   function requestsFor(spec: HostToolSpec, args: Record<string, unknown>, key: string) {
-    const requests = spec.requests?.(args, root) ?? EFFECT_REQUESTS[spec.effect]
+    const requests = spec.requests?.(args, workspace) ?? EFFECT_REQUESTS[spec.effect]
     const previous = recent.slice(-(REPEAT_LIMIT - 1))
     recent.push(key)
     const looping = previous.length === REPEAT_LIMIT - 1 && previous.every((k) => k === key)
@@ -272,7 +313,12 @@ export async function runMode(input: RunInput): Promise<void> {
     if (!entry) return { status: 'error', result: errorResult(`Unknown tool: ${item.name}`) }
     const parsed = validateArgs(entry.spec.parameters, item.args)
     if ('error' in parsed) return { status: 'error', result: errorResult(parsed.error) }
-    const requests = requestsFor(entry.spec, parsed.value, `${item.name}:${item.args}`)
+    let requests: PermissionRequest[]
+    try {
+      requests = requestsFor(entry.spec, parsed.value, `${item.name}:${item.args}`)
+    } catch (e) {
+      return { status: 'error', result: errorResult(errorText(e)) }
+    }
     const verdict = decide(permission(), requests, rules)
     if (verdict.decision === 'deny') {
       const reason = verdict.reasons.join('. ')
@@ -298,6 +344,7 @@ export async function runMode(input: RunInput): Promise<void> {
     try {
       const base: ToolContext = {
         root,
+        folders,
         signal,
         output: (chunk) => (item.result = (item.result ?? '') + chunk),
         todos: async (list) => void (run.todos = list),
@@ -312,7 +359,9 @@ export async function runMode(input: RunInput): Promise<void> {
       }
       // Plugin tools get only the public context: no read tracking or search API key.
       const context =
-        entry.pluginId === HOST ? { ...base, callId: item.id, reads, timeout, search } : base
+        entry.pluginId === HOST
+          ? { ...base, callId: item.id, workspace, skills, reads, timeout, search }
+          : base
       const result = await entry.spec.run(parsed.value, context as HostToolContext)
       return { status: 'done', result: cap(result) }
     } catch (e) {
@@ -341,24 +390,53 @@ export async function runMode(input: RunInput): Promise<void> {
     }
   }
 
+  /** Loads the skills and files the user's message names, as if the model had asked for them. */
+  async function loadReferences() {
+    const last = input.history.at(-1)
+    if (!root || !last || run.items.length) return
+    if (!manifest.permissions.includes('workspace:read')) return
+    const text = activeVariant(last).content
+    const calls = slashNames(text)
+      .filter((name) => skills.some((s) => s.name === name))
+      .map((name) => ({ name: READ_SKILL, args: { name } as Record<string, string> }))
+    for (const path of mentionedPaths(text).slice(0, MAX_MENTIONS)) {
+      if ((await rt.readFile(path)) !== null) calls.push({ name: READ_FILE, args: { path } })
+      else if ((await rt.listDir(path, 1)).length) calls.push({ name: LIST_DIR, args: { path } })
+    }
+    if (!calls.length) return
+    turn++
+    await Promise.all(
+      calls.map(({ name, args }) =>
+        call({ id: newId(), name, args: JSON.stringify(args) }, manifest),
+      ),
+    )
+  }
+
   const rt: RunContext = {
     signal,
     root,
+    folders,
     permission: async () => permission(),
     messages: async () => input.history.map(chatMessage),
     async readFile(path) {
       requirePermission('workspace:read')
-      return readText(root, path).then(
-        (f) => f.content,
-        () => null,
-      )
+      try {
+        const target = workspace.locate(path)
+        return (await readText(target.folder.path, target.path)).content
+      } catch {
+        return null
+      }
     },
     async listDir(path, depth) {
       requirePermission('workspace:read')
-      return listFiles(root, path, depth).then(
+      return listWorkspace(workspace, path, depth).then(
         (l) => l.entries,
         () => [],
       )
+    },
+    async skills() {
+      requirePermission('workspace:read')
+      return skills.map(({ name, description, automatic }) => ({ name, description, automatic }))
     },
     write(text) {
       if (run.items.at(-1)?.type !== 'text') turn++
@@ -374,6 +452,7 @@ export async function runMode(input: RunInput): Promise<void> {
   }
 
   try {
+    await loadReferences()
     await mode.spec.run(rt)
     if (run.status === 'running') run.status = 'done'
   } catch (e) {
@@ -381,20 +460,19 @@ export async function runMode(input: RunInput): Promise<void> {
     throw e
   } finally {
     run.permission = permission()
+    run.elapsed = (run.elapsed ?? 0) + Date.now() - run.startedAt
     variant.content = finalText(run) || run.plan || ''
-    if (root) await collectChanges(c, root, run)
+    if (root) await collectChanges(workspace, run)
   }
 }
 
 /** Restores the files a run changed to how they were before it started. */
 export async function revertRun(c: Conversation, run: AgentRun): Promise<void> {
-  if (!c.agent?.root || !run.snapshot || !run.changes?.length) return
-  await invoke('snapshot_revert', {
-    id: c.id,
-    root: c.agent.root,
-    from: run.snapshot,
-    files: run.changes,
-  })
+  const changed = (savedCheckpoints(c, run) ?? []).filter(({ files }) => files.length)
+  if (!changed.length) return
+  for (const { id, root, tree, files } of changed) {
+    await invoke('snapshot_revert', { id, root, from: tree, files })
+  }
   run.reverted = true
 }
 

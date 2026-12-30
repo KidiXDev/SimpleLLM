@@ -48,6 +48,7 @@ const toolContext = (signal = new AbortController().signal) => {
   const callTool = vi.fn(async () => ({ ok: true, result: 'nested' }))
   const tc: ToolContext = {
     root: '/work',
+    folders: [],
     signal,
     output,
     todos,
@@ -178,9 +179,11 @@ describe('worker plugins', () => {
     const run: RunContext = {
       signal: new AbortController().signal,
       root: '/work',
+      folders: [],
       permission: async () => 'plan',
       messages: async () => [{ id: 'm', role: 'user', content: 'hi' }],
       readFile: async () => null,
+      skills: async () => [],
       listDir: async () => [],
       write,
       model: { turn: async () => ({ toolCalls: [], finishReason: null }) },

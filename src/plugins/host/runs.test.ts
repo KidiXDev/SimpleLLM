@@ -14,6 +14,7 @@ import { SUMMARY_PREFIX } from '@/lib/prompt'
 import { activeVariant, type Permission, type ToolItem } from '@/lib/types'
 import { useChats } from '@/stores/chats'
 import { usePlugins } from '@/stores/plugins'
+import { useProjects } from '@/stores/projects'
 import { useSettings } from '@/stores/settings'
 
 import { parseManifest } from './manifest'
@@ -50,15 +51,21 @@ vi.mock('./worker', async (importOriginal) => {
 const SNAPSHOT = 'a'.repeat(40)
 
 vi.mock('@tauri-apps/api/core', () => ({
-  invoke: vi.fn(async (cmd: string, args: { path?: string }) => {
+  invoke: vi.fn(async (cmd: string, args: { path?: string; root?: string }) => {
     switch (cmd) {
       case 'ws_read':
+        if (args.path === 'SKILL.md') return { path: 'SKILL.md', content: 'Be kind.', mtime: 1 }
         if (args.path === 'src/a.ts') return { path: 'src/a.ts', content: 'one\n', mtime: 1 }
+        if (args.path === '.env') return { path: '.env', content: 'KEY=1', mtime: 1 }
         throw new Error(`No such file: ${args.path}`)
       case 'ws_write':
         return { path: args.path, mtime: 5 }
       case 'ws_list':
         return { entries: ['src/'], truncated: false }
+      case 'skill_files':
+        return [
+          { name: 'review', folder: '/home/skills/review', content: '---\ndescription: R\n---' },
+        ]
       case 'proc_run':
         return { code: 0, timedOut: false }
       case 'snapshot_track':
@@ -146,7 +153,7 @@ describe('agent runs', () => {
     const variant = lastRun(chats, c.id)
     expect(variant?.run).toMatchObject({
       status: 'done',
-      snapshot: SNAPSHOT,
+      checkpoints: [{ id: c.id, root: '/work', tree: SNAPSHOT, files: ['src/a.ts'] }],
       changes: ['src/a.ts'],
     })
     expect(variant?.content).toBe('Done')
@@ -321,6 +328,7 @@ describe('agent runs', () => {
     expect(plugins.pending).toEqual({})
     expect(toolItems(chats, c.id)[0]?.status).toBe('done')
     expect(Object.keys(spy.mock.calls[0]?.[1] ?? {}).toSorted()).toEqual([
+      'folders',
       'output',
       'plan',
       'root',
@@ -426,6 +434,107 @@ describe('agent runs', () => {
     await sending
     expect(toolItems(chats, c.id)[1]).toMatchObject({ name: 'write_file', status: 'denied' })
     expect(invoked('ws_write')).toHaveLength(0)
+  })
+
+  it("works in all folders of the chat's project and reverts each", async () => {
+    script([
+      {
+        calls: [
+          { name: 'write_file', args: { path: 'api/b.txt', content: 'hi' } },
+          { name: 'write_file', args: { path: 'b.txt', content: 'hi' } },
+          { name: 'run_command', args: { command: 'npm test', folder: 'api' } },
+          { name: 'run_command', args: { command: 'npm test', folder: 'web' } },
+          { name: 'read_skill', args: { name: 'review' } },
+        ],
+      },
+    ])
+    const { chats } = await agentChat('auto')
+    const project = {
+      id: 'p1',
+      name: 'Shop',
+      instructions: '',
+      workspaceId: null,
+      folders: ['/work/app', '/work/api'],
+    }
+    useProjects().projects.push(project)
+    const c = chats.create({ mode: 'agent', projectId: 'p1' })
+    expect(c.agent?.permission).toBe('auto')
+    await chats.send(c, 'go')
+
+    const items = toolItems(chats, c.id)
+    expect(items.map((i) => i.status)).toEqual(['done', 'error', 'done', 'error', 'done'])
+    expect(items[0]?.result).toBe('Wrote api/b.txt')
+    expect(items[1]?.result).toContain('Start the path with a folder: app/, api/')
+    expect(items[4]?.result).toBe('Skill folder: /home/skills/review\n\nBe kind.')
+    expect(invoked('ws_write').map(([, args]) => args)).toMatchObject([
+      { root: '/work/api', path: 'b.txt' },
+    ])
+    expect(invoked('proc_run').map(([, args]) => args)).toMatchObject([{ root: '/work/api' }])
+    expect(lastRun(chats, c.id)?.run?.changes).toEqual(['app/src/a.ts', 'api/src/a.ts'])
+
+    await chats.revert(c, chats.messages[c.id]?.at(-1)?.id ?? '')
+    expect(invoked('snapshot_revert').map(([, args]) => args)).toEqual([
+      { id: c.id, root: '/work/app', from: SNAPSHOT, files: ['src/a.ts'] },
+      { id: `${c.id}-1`, root: '/work/api', from: SNAPSHOT, files: ['src/a.ts'] },
+    ])
+  })
+
+  it('loads the skills and files a message names before the first model turn', async () => {
+    script([{ text: 'Done' }])
+    const { chats, c } = await agentChat('auto')
+    await chats.send(c, '/review and /init, see @src/a.ts and @someone')
+    expect(toolItems(chats, c.id).map((i) => [i.name, i.args, i.status])).toEqual([
+      ['read_skill', '{"name":"review"}', 'done'],
+      ['read_skill', '{"name":"init"}', 'done'],
+      ['read_file', '{"path":"src/a.ts"}', 'done'],
+      ['list_dir', '{"path":"someone"}', 'done'],
+    ])
+    const [call, ...results] = bodies[0]?.messages.slice(-5) ?? []
+    expect(call).toMatchObject({ role: 'assistant', tool_calls: [{}, {}, {}, {}] })
+    expect(results.map((r) => r.content)).toEqual([
+      expect.stringContaining('Be kind.'),
+      expect.stringContaining('# Init'),
+      '1\tone',
+      'src/',
+    ])
+  })
+
+  it('asks before loading a mentioned secret', async () => {
+    script([])
+    const { chats, plugins, c } = await agentChat('manual')
+    const sending = chats.send(c, 'read @.env')
+    await approveNext(plugins)
+    expect(toolItems(chats, c.id)[0]?.approval?.reasons).toEqual(['Sensitive file'])
+    expect(bodies).toHaveLength(0)
+    chats.stop(c.id)
+    await sending
+  })
+
+  it('sends attached images to the model', async () => {
+    script([{ text: 'Done' }])
+    const { chats, c } = await agentChat('auto')
+    await chats.send(c, 'match this', [{ name: 'a.png', dataUrl: 'data:image/png;base64,AA' }])
+    expect(bodies[0]?.messages.at(-1)?.content).toContainEqual({
+      type: 'image_url',
+      image_url: { url: 'data:image/png;base64,AA' },
+    })
+  })
+
+  it('still reverts runs saved with a single checkpoint', async () => {
+    script([])
+    const { chats, c } = await agentChat('auto')
+    await chats.send(c, 'go')
+    const run = lastRun(chats, c.id)?.run
+    if (!run) throw new Error('No run')
+    delete run.checkpoints
+    Object.assign(run, { snapshot: SNAPSHOT, changes: ['old.ts'] })
+    await chats.revert(c, chats.messages[c.id]?.at(-1)?.id ?? '')
+    expect(invoked('snapshot_revert')[0]?.[1]).toEqual({
+      id: c.id,
+      root: '/work',
+      from: SNAPSHOT,
+      files: ['old.ts'],
+    })
   })
 
   it('refuses to run while the plugin is disabled or no folder is chosen', async () => {

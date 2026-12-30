@@ -6,18 +6,18 @@ import type {
   SettingValue,
   ViewSpec,
 } from '@plugins/sdk'
-import { invoke } from '@tauri-apps/api/core'
 import { defineStore } from 'pinia'
 import { computed, markRaw, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
 import { execute, select } from '@/lib/db'
 import { errorText } from '@/lib/notify'
-import { newId, type Conversation } from '@/lib/types'
+import { newId, type Conversation, type Permission } from '@/lib/types'
 import { chatSnapshot, createApi, storageKey } from '@/plugins/host/api'
 import { compatible, parseManifest, settingValue } from '@/plugins/host/manifest'
 import type { HostPlugin } from '@/plugins/host/methods'
-import { HOST_TOOLS, type HostToolSpec } from '@/plugins/host/tools'
+import { createSkill, loadSkills, type Skill } from '@/plugins/host/skills'
+import { HOST_TOOLS, listFiles, readText, type HostToolSpec } from '@/plugins/host/tools'
 import { workerPlugin } from '@/plugins/host/worker'
 
 import { useChats } from './chats'
@@ -45,11 +45,28 @@ interface StateRow {
   granted_json: string
 }
 
-const BUNDLED = import.meta.glob<string>('/plugins/*/{manifest.json,main.js}', {
-  eager: true,
-  query: '?raw',
-  import: 'default',
-})
+const BUNDLED = import.meta.glob<string>(
+  ['/plugins/*/{manifest.json,main.js}', '/plugins/*/skills/**/*.md'],
+  { eager: true, query: '?raw', import: 'default' },
+)
+
+const SKILL_FILE = 'SKILL.md'
+
+const skillKey = (name: string) => `skill:${name}`
+
+async function readBundled(path: string): Promise<string> {
+  const content = BUNDLED[path]
+  if (content === undefined) throw new Error(`No such file: ${path}`)
+  return content
+}
+
+const bundledSkills = (plugin: string): Skill[] =>
+  Object.entries(BUNDLED).flatMap(([path, content]) => {
+    const [folder = '', rest] = path.split(`/${SKILL_FILE}`)
+    const name = folder.slice(`${plugin}/skills/`.length)
+    if (rest !== '' || !folder.startsWith(`${plugin}/skills/`) || name.includes('/')) return []
+    return [createSkill(name, content, null, (file) => readBundled(`${folder}/${file}`))]
+  })
 
 /** The plugins in the repository's plugins folder. They run exactly like local ones. */
 const bundledPlugins = (): HostPlugin[] =>
@@ -57,14 +74,30 @@ const bundledPlugins = (): HostPlugin[] =>
     .filter(([path]) => path.endsWith('/manifest.json'))
     .map(([path, json]) => {
       const manifest = parseManifest(json)
-      return workerPlugin(manifest, BUNDLED[path.replace('manifest.json', manifest.main)] ?? '')
+      const folder = path.replace('/manifest.json', '')
+      return {
+        ...workerPlugin(manifest, BUNDLED[`${folder}/${manifest.main}`] ?? ''),
+        skills: bundledSkills(folder),
+      }
     })
 
+async function localSkills(plugin: string): Promise<Skill[]> {
+  const { entries } = await listFiles(plugin, 'skills', 2).catch(() => ({ entries: [] }))
+  const files = entries.filter((e) => /^skills\/[^/]+\/SKILL\.md$/.test(e))
+  return Promise.all(
+    files.map(async (file) => {
+      const name = file.split('/')[1] ?? ''
+      const { content } = await readText(plugin, file)
+      return createSkill(name, content, `${plugin}/skills/${name}`)
+    }),
+  )
+}
+
 async function readLocal(path: string): Promise<HostPlugin> {
-  const read = (file: string) =>
-    invoke<{ content: string }>('ws_read', { root: path, path: file }).then((f) => f.content)
+  const read = async (file: string) => (await readText(path, file)).content
   const manifest = parseManifest(await read('manifest.json'))
-  return workerPlugin(manifest, await read(manifest.main))
+  const code = await read(manifest.main)
+  return { ...workerPlugin(manifest, code), skills: await localSkills(path) }
 }
 
 export const usePlugins = defineStore('plugins', () => {
@@ -296,10 +329,29 @@ export const usePlugins = defineStore('plugins', () => {
     await saveState(id)
   }
 
+  const skillOn = (id: string, name: string) => config.value[id]?.[skillKey(name)] !== false
+  const setSkill = (id: string, name: string, on: boolean) => saveSetting(id, skillKey(name), on)
+
+  /** Skills a chat in this mode can use when it works in the given folders. */
+  function skillsFor(mode: string, roots: readonly string[]): Promise<Skill[]> {
+    const owner = modePlugin(mode)?.manifest.id ?? ''
+    const contributed = plugins.value.flatMap(({ manifest: { id }, skills = [] }) =>
+      active.value[id] ? skills.filter((s) => skillOn(id, s.name)) : [],
+    )
+    return loadSkills(roots, setting(owner, 'homeSkills') !== false, contributed)
+  }
+
+  /** The mode's own setting for new chats. A plugin from outside the app always starts in Manual. */
+  function defaultPermission(mode: string): Permission {
+    const id = modePlugin(mode)?.manifest.id
+    const chosen = id && !local.value[id] ? setting(id, 'permission') : undefined
+    return chosen === 'auto' || chosen === 'plan' ? chosen : 'manual'
+  }
+
   function menuCommands(menu: CommandMenu) {
     return Object.entries(commands.value)
       .filter(([, { spec }]) => (spec.menus ?? ['palette']).includes(menu))
-      .map(([key, { spec }]) => ({ key, label: spec.label }))
+      .map(([key, { spec }]) => ({ key, id: spec.id, label: spec.label }))
   }
 
   /** Creates a chat in 'chat' or a plugin's mode that is turned on. */
@@ -326,7 +378,10 @@ export const usePlugins = defineStore('plugins', () => {
       notify: (message) => void toast(message),
       copy: (text) => navigator.clipboard.writeText(text),
       newChat: async (mode) => {
-        await routing.go(`/c/${createChat({ mode }).id}`)
+        const from = target.conversation
+        const next = createChat({ mode, projectId: from?.projectId ?? null })
+        if (next.agent && from?.agent) next.agent.root = from.agent.root
+        await routing.go(`/c/${next.id}`)
       },
     })
   }
@@ -338,7 +393,10 @@ export const usePlugins = defineStore('plugins', () => {
         delete pending.value[itemId]
         reject(signal.reason as Error)
       }
-      if (signal.aborted) return abort()
+      if (signal.aborted) {
+        abort()
+        return
+      }
       signal.addEventListener('abort', abort, { once: true })
       pending.value[itemId] = (reply) => {
         signal.removeEventListener('abort', abort)
@@ -400,6 +458,10 @@ export const usePlugins = defineStore('plugins', () => {
     removeLocal,
     setting,
     saveSetting,
+    skillOn,
+    setSkill,
+    skillsFor,
+    defaultPermission,
     menuCommands,
     runCommand,
     ask,

@@ -6,7 +6,7 @@ import type {
   SettingValue,
 } from '@plugins/sdk'
 
-const HOST_API_VERSION = '1.1.0'
+const HOST_API_VERSION = '1.3.0'
 
 export const PERMISSION_LABELS: Record<PluginPermission, string> = {
   model: 'Use models',
@@ -97,7 +97,9 @@ function parseSetting(raw: Record<string, unknown>): SettingSpec {
     if (min <= value && value <= max) return { ...base, type, default: value, min, max }
   }
   if (type === 'boolean' && typeof value === 'boolean') return { ...base, type, default: value }
-  if (type === 'text' && typeof value === 'string') return { ...base, type, default: value }
+  if (type === 'text' && typeof value === 'string') {
+    return { ...base, type, default: value, ...(raw['multiline'] === true && { multiline: true }) }
+  }
   if (type === 'select' && Array.isArray(options) && options.every(isRecord)) {
     const choices = options.map((o) => ({
       value: text(o, 'value', 64),

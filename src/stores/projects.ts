@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
 import { execute, select } from '@/lib/db'
-import { upsert, type Project, type ProjectFile } from '@/lib/types'
+import { upsert, type Conversation, type Project, type ProjectFile } from '@/lib/types'
 
 interface ProjectRow {
   id: string
@@ -25,13 +25,24 @@ export const useProjects = defineStore('projects', () => {
   const byId = (id: string | null) => projects.value.find((p) => p.id === id)
   const filesOf = (projectId: string | null) => files.value.filter((f) => f.projectId === projectId)
 
+  /** The folders a chat works in: its project's, or its own. */
+  function foldersOf(c: Conversation): string[] {
+    const shared = byId(c.projectId)?.folders ?? []
+    if (shared.length) return shared
+    return c.agent?.root ? [c.agent.root] : []
+  }
+
   async function load() {
+    const folders = await select<{ project_id: string; path: string }>(
+      'SELECT project_id, path FROM project_folders ORDER BY idx',
+    )
     projects.value = (await select<ProjectRow>('SELECT * FROM projects ORDER BY created_at')).map(
       (r) => ({
         id: r.id,
         name: r.name,
         instructions: r.instructions,
         workspaceId: r.workspace_id,
+        folders: folders.filter((f) => f.project_id === r.id).map((f) => f.path),
       }),
     )
     files.value = (
@@ -49,9 +60,22 @@ export const useProjects = defineStore('projects', () => {
     upsert(projects.value, project)
   }
 
+  async function setFolders(project: Project, folders: string[]) {
+    await execute('DELETE FROM project_folders WHERE project_id = $1', [project.id])
+    for (const [idx, path] of folders.entries()) {
+      await execute('INSERT INTO project_folders (project_id, path, idx) VALUES ($1, $2, $3)', [
+        project.id,
+        path,
+        idx,
+      ])
+    }
+    upsert(projects.value, { ...project, folders })
+  }
+
   async function remove(id: string) {
     await execute('UPDATE conversations SET project_id = NULL WHERE project_id = $1', [id])
     await execute('DELETE FROM project_files WHERE project_id = $1', [id])
+    await execute('DELETE FROM project_folders WHERE project_id = $1', [id])
     await execute('DELETE FROM projects WHERE id = $1', [id])
     projects.value = projects.value.filter((p) => p.id !== id)
     files.value = files.value.filter((f) => f.projectId !== id)
@@ -70,5 +94,17 @@ export const useProjects = defineStore('projects', () => {
     files.value = files.value.filter((f) => f.id !== id)
   }
 
-  return { projects, files, byId, filesOf, load, save, remove, addFile, removeFile }
+  return {
+    projects,
+    files,
+    byId,
+    filesOf,
+    foldersOf,
+    load,
+    save,
+    setFolders,
+    remove,
+    addFile,
+    removeFile,
+  }
 })

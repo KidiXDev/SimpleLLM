@@ -39,7 +39,7 @@ const START_TIMEOUT = 5_000
 const INTERACTION_TIMEOUT = 10 * 60_000
 const MAX_NOTIFY_CHARS = 300
 const EFFECTS = new Set<unknown>(['none', 'read', 'write', 'exec', 'network'] satisfies Effect[])
-const MENUS = new Set<unknown>(['palette', 'chat', 'message'] satisfies CommandMenu[])
+const MENUS = new Set<unknown>(['palette', 'chat', 'message', 'composer'] satisfies CommandMenu[])
 const STATUSES = new Set<unknown>(['pending', 'active', 'done'] satisfies Todo['status'][])
 
 // Runs before the plugin's code. The app CSP already limits workers to its own origin and IPC;
@@ -207,6 +207,7 @@ const runHandlers = (run: RunContext): Handlers => ({
   messages: (): Promise<ChatMessage[]> => run.messages(),
   readFile: (path) => run.readFile(String(path)),
   listDir: (path, depth) => run.listDir(String(path), Number(depth) || 1),
+  skills: () => run.skills(),
   write: (text) => run.write(String(text)),
   'model.turn': (request) => run.model.turn(parseTurn(request)),
   'tools.list': () => run.tools.list(),
@@ -299,8 +300,8 @@ export function workerPlugin(
 
   function receive(data: unknown, started: (m: Record<string, unknown>) => void) {
     if (!isRecord(data)) return
-    if (data['type'] === 'ready' || data['type'] === 'failed') return started(data)
-    if (data['type'] === 'request') return void respond(data)
+    if (data['type'] === 'ready' || data['type'] === 'failed') started(data)
+    if (data['type'] === 'request') void respond(data)
     if (data['type'] !== 'result') return
     const id = String(data['id'])
     const c = calls.get(id)
@@ -321,7 +322,10 @@ export function workerPlugin(
         // Tool calls record how they ended, so a stopped run is over only after they settle.
         void Promise.allSettled(requests).then(() => reject(signal.reason as Error))
       }
-      if (signal.aborted) return abort()
+      if (signal.aborted) {
+        abort()
+        return
+      }
       signal.addEventListener('abort', abort, { once: true })
       const done = () => signal.removeEventListener('abort', abort)
       calls.set(id, {
@@ -347,7 +351,7 @@ export function workerPlugin(
       parameters: parseSchema(raw['parameters'], name),
       run: (input, tool) =>
         call(
-          { kind: 'tool', name, input, context: { root: tool.root } },
+          { kind: 'tool', name, input, context: { root: tool.root, folders: tool.folders } },
           toolHandlers(tool),
           tool.signal,
         ),
@@ -397,8 +401,9 @@ export function workerPlugin(
     ctx.modes.register({
       id,
       run: async (run) => {
-        const { root, signal } = run
-        await call({ kind: 'mode', name: id, context: { root } }, runHandlers(run), signal)
+        const { root, folders, signal } = run
+        const context = { root, folders }
+        await call({ kind: 'mode', name: id, context }, runHandlers(run), signal)
       },
     })
   }
@@ -406,12 +411,15 @@ export function workerPlugin(
   function register(ctx: Contributions, raw: unknown) {
     if (!isRecord(raw)) throw new Error('Invalid registration')
     const kind = raw['kind'] as Kind
-    if (kind === 'tool') return registerTool(ctx, raw)
+    if (kind === 'tool') {
+      registerTool(ctx, raw)
+      return
+    }
     const id = String(raw['id'])
     if (!/^[a-zA-Z0-9-]{1,64}$/.test(id)) throw new Error(`Invalid ${kind} id: ${id}`)
-    if (kind === 'mode') return registerMode(ctx, id)
-    if (kind === 'view') return registerView(ctx, id, raw)
-    registerCommand(ctx, id, raw)
+    if (kind === 'mode') registerMode(ctx, id)
+    else if (kind === 'view') registerView(ctx, id, raw)
+    else registerCommand(ctx, id, raw)
   }
 
   return {

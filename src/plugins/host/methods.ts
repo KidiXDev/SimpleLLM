@@ -1,5 +1,7 @@
 import type { PluginContext, PluginManifest, PluginPermission } from '@plugins/sdk'
 
+import type { Skill } from './skills'
+
 export type Contributions = Pick<PluginContext, 'modes' | 'tools' | 'commands' | 'views'>
 type Api = Omit<PluginContext, keyof Contributions>
 
@@ -63,6 +65,7 @@ export type ApiCall = (method: ApiMethod, args: unknown[], signal: AbortSignal) 
 
 export interface HostPlugin {
   manifest: PluginManifest
+  skills?: Skill[]
   activate(context: Contributions & { api: ApiCall }): void | Promise<void>
   deactivate?(): void
 }

@@ -40,6 +40,7 @@ export interface Usage {
 export interface AgentConfig {
   /** The plugin mode that answers in this chat. */
   mode: string
+  /** The chat's own folder, used unless its project has folders. */
   root: string
   permission: Permission
 }
@@ -61,6 +62,14 @@ export type RunItem =
 
 export type ToolItem = Extract<RunItem, { type: 'tool' }>
 
+/** State of one folder before a run, so the files the run changed can be restored. */
+export interface Checkpoint {
+  id: string
+  root: string
+  tree: string
+  files: string[]
+}
+
 export interface AgentRun {
   permission: Permission
   status: 'running' | 'done' | 'plan_ready' | 'stopped' | 'error' | 'interrupted'
@@ -70,7 +79,11 @@ export interface AgentRun {
   /** Replaces turns up to `summaryTurn` in the model's context once the run gets too long. */
   summary?: string
   summaryTurn?: number
-  /** Folder checkpoint taken when the run started. */
+  startedAt?: number
+  /** Milliseconds worked before `startedAt`, or in total once the run is over. */
+  elapsed?: number
+  checkpoints?: Checkpoint[]
+  /** Checkpoint of runs saved before projects could have several folders. */
   snapshot?: string
   changes?: string[]
   reverted?: boolean
@@ -141,6 +154,8 @@ export interface Project {
   name: string
   instructions: string
   workspaceId: string | null
+  /** Folders its agent chats work in. */
+  folders: string[]
 }
 
 export interface ProjectFile {

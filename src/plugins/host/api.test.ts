@@ -155,13 +155,28 @@ describe('plugin API', () => {
     await expect(call('files.read', '/chat', 'a.txt')).resolves.toBe('one')
   })
 
+  it('runs unattended agent chats only with permission for what they can do', async () => {
+    const limited = pluginApi(['chats:write', 'chats:read'])
+    const id = await limited.call('chats.create', { mode: 'agent' })
+    const c = limited.chats.byId(String(id))
+    expect(c?.agent?.permission).toBe('manual')
+    if (c?.agent) c.agent.permission = 'auto'
+    await expect(limited.call('chats.send', id, 'hi')).rejects.toThrow('workspace:write')
+    await expect(
+      pluginApi(['chats:write', 'workspace:write']).call('chats.send', id, 'hi'),
+    ).rejects.toThrow('process:exec')
+  })
+
   it('adds and changes library items without losing their other fields', async () => {
     const { call } = pluginApi()
     const projects = useProjects()
-    projects.projects = [{ id: 'x', name: 'Old', instructions: 'Keep', workspaceId: 'w' }]
-    await call('library.save', 'projects', { id: 'x', name: 'New', workspaceId: 'evil' })
+    projects.projects = [
+      { id: 'x', name: 'Old', instructions: 'Keep', workspaceId: 'w', folders: ['/a'] },
+    ]
+    const patch = { id: 'x', name: 'New', workspaceId: 'evil', folders: ['/evil'] }
+    await call('library.save', 'projects', patch)
     expect(projects.projects).toEqual([
-      { id: 'x', name: 'New', instructions: 'Keep', workspaceId: 'w' },
+      { id: 'x', name: 'New', instructions: 'Keep', workspaceId: 'w', folders: ['/a'] },
     ])
     await call('library.save', 'prompts', { command: '/Fix This', content: 'Fix it' })
     await expect(call('library.list', 'prompts')).resolves.toMatchObject([

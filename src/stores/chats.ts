@@ -19,9 +19,11 @@ import {
   type Params,
   type Permission,
 } from '@/lib/types'
+import { folderName, withFolder } from '@/plugins/host/folders'
 import { deleteSnapshots, revertRun, runMode } from '@/plugins/host/runs'
 
 import { useCharacters } from './characters'
+import { usePlugins } from './plugins'
 import { useProjects } from './projects'
 import { useSettings } from './settings'
 
@@ -256,7 +258,9 @@ export const useChats = defineStore('chats', () => {
       archived: false,
       workspaceId: workspace?.id ?? null,
       projectId: project?.id ?? null,
-      agent: agentMode ? { ...DEFAULT_AGENT, mode: agentMode } : null,
+      agent: agentMode
+        ? { mode: agentMode, root: '', permission: usePlugins().defaultPermission(agentMode) }
+        : null,
       createdAt: now,
       updatedAt: now,
     }
@@ -298,7 +302,10 @@ export const useChats = defineStore('chats', () => {
 
   async function applyWorkspace(c: Conversation, workspaceId: string | null) {
     const w = settings.workspaceById(workspaceId)
-    if (!w) return update(c, { workspaceId: null })
+    if (!w) {
+      await update(c, { workspaceId: null })
+      return
+    }
     const provider = settings.providerById(w.providerId)
     await update(c, {
       workspaceId: w.id,
@@ -307,6 +314,23 @@ export const useChats = defineStore('chats', () => {
       webSearch: w.webSearch,
       ...(provider && w.model ? { providerId: provider.id, model: w.model } : {}),
     })
+  }
+
+  /** Adds a folder to the chat's project, or makes it the folder of a chat without one. */
+  async function addFolder(c: Conversation, path: string) {
+    const project = projects.byId(c.projectId)
+    if (project) await projects.setFolders(project, withFolder(projects.foldersOf(c), path))
+    else if (c.agent) await update(c, { agent: { ...c.agent, root: path } })
+  }
+
+  /** Creates a project from the chat's folder and moves the chat into it. */
+  async function makeProject(c: Conversation) {
+    const folders = projects.foldersOf(c)
+    const name = folderName(folders[0] ?? c.title)
+    const project = { id: newId(), name, instructions: '', workspaceId: null, folders: [] }
+    await projects.save(project)
+    await projects.setFolders(project, folders)
+    await setFlags(c, { projectId: project.id })
   }
 
   function removeProject(id: string) {
@@ -454,7 +478,10 @@ export const useChats = defineStore('chats', () => {
     const m = findMessage(c, messageId)
     if (!m || isRunning(c.id)) return
     const next = m.active + step
-    if (next >= m.variants.length) return regenerate(c, messageId)
+    if (next >= m.variants.length) {
+      await regenerate(c, messageId)
+      return
+    }
     if (next < 0) return
     m.active = next
     await saveMessage(c, m)
@@ -547,6 +574,8 @@ export const useChats = defineStore('chats', () => {
     update,
     remove,
     removeCharacter,
+    addFolder,
+    makeProject,
     removeProject,
     applyWorkspace,
     send,

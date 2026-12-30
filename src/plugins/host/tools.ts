@@ -5,11 +5,15 @@ import { fetch } from '@tauri-apps/plugin-http'
 import { runTool, WEB_SEARCH, type WebSearchConfig } from '@/lib/tools'
 
 import { isSensitive, replaceText } from './edit'
+import type { Workspace } from './folders'
 import type { PermissionRequest } from './policy'
 import { analyzeCommand, isOutside } from './shell'
+import type { Skill } from './skills'
 
 export interface HostToolContext extends ToolContext {
   callId: string
+  workspace: Workspace
+  skills: readonly Skill[]
   /** Paths read in this run, with the mtime they had, so writes can detect outside edits. */
   reads: Map<string, number>
   timeout: number
@@ -18,7 +22,7 @@ export interface HostToolContext extends ToolContext {
 
 export interface HostToolSpec extends ToolSpec<HostToolContext> {
   /** Permission requests for one call; tools without it are judged by their effect. */
-  requests?(args: Record<string, unknown>, root: string): PermissionRequest[]
+  requests?(args: Record<string, unknown>, workspace: Workspace): PermissionRequest[]
 }
 
 interface FileText {
@@ -42,6 +46,10 @@ interface Exit {
   timedOut: boolean
 }
 
+export const READ_SKILL = 'read_skill'
+export const READ_FILE = 'read_file'
+export const LIST_DIR = 'list_dir'
+
 const DEFAULT_READ_LINES = 2000
 const MAX_LIST_DEPTH = 6
 const MAX_LINE_CHARS = 2000
@@ -53,15 +61,6 @@ const SENSITIVE = 'Sensitive file'
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
 const int = (v: unknown, fallback: number) => (Number.isInteger(v) ? (v as number) : fallback)
 
-/** Matches the Rust side's normalization for the common relative forms. */
-export function normPath(root: string, path: string): string {
-  let p = path.replace(/\\/g, '/').replace(/\/+/g, '/')
-  const base = root.replace(/\\/g, '/').replace(/\/+$/, '')
-  if (p === base) return '.'
-  if (p.startsWith(`${base}/`)) p = p.slice(base.length + 1)
-  return p.replace(/^(\.\/)+/, '').replace(/\/$/, '') || '.'
-}
-
 export const readText = (root: string, path: string) => invoke<FileText>('ws_read', { root, path })
 
 export const writeText = (root: string, path: string, content: string, expectedMtime: number) =>
@@ -69,6 +68,39 @@ export const writeText = (root: string, path: string, content: string, expectedM
 
 export const listFiles = (root: string, path: string, depth: number) =>
   invoke<FileList>('ws_list', { root, path, depth: Math.min(depth, MAX_LIST_DEPTH) })
+
+/** Files and folders whose path contains `query`, best matches first. */
+export async function findPaths(workspace: Workspace, query: string): Promise<string[]> {
+  const named = workspace.folders.find((f) => query.startsWith(`${f.name}/`))
+  const only = workspace.folders.length > 1 ? named : undefined
+  const lists = await Promise.all(
+    (only ? [only] : workspace.folders).map(async (folder) => {
+      const found = await invoke<string[]>('ws_find', {
+        root: folder.path,
+        query: only ? query.slice(folder.name.length + 1) : query,
+      })
+      return found.map((path) => workspace.show(folder, path))
+    }),
+  )
+  return lists.flat()
+}
+
+const IMAGE_TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+}
+
+/** The image at a path of the workspace, or null when the path is not an image. */
+export async function readImage(workspace: Workspace, given: string): Promise<File | null> {
+  const type = IMAGE_TYPES[given.split('.').at(-1)?.toLowerCase() ?? '']
+  if (!type) return null
+  const { folder, path } = workspace.locate(given)
+  const bytes = await invoke<ArrayBuffer>('ws_bytes', { root: folder.path, path })
+  return new File([bytes], given, { type })
+}
 
 export const globFiles = (root: string, pattern: string) =>
   invoke<FileList>('ws_glob', { root, pattern })
@@ -134,15 +166,68 @@ export function numbered(content: string, offset: number, limit: number): string
   return partial ? `${body}\n[Lines ${start}-${end} of ${lines.length}]` : body || '[Empty file]'
 }
 
-function fileRequests(kind: 'read' | 'edit', path: string, root: string): PermissionRequest[] {
+function fileRequests(
+  kind: 'read' | 'edit',
+  given: string,
+  workspace: Workspace,
+): PermissionRequest[] {
+  const { folder, path } = workspace.locate(given)
   const requests: PermissionRequest[] = [kind === 'edit' ? { kind, rule: 'edit' } : { kind }]
   if (isSensitive(path)) requests.push({ kind: 'sensitive', reason: SENSITIVE })
-  if (isOutside(path, root)) requests.push({ kind: 'outside', reason: 'Outside the folder' })
+  if (isOutside(path, folder.path)) requests.push({ kind: 'outside', reason: 'Outside the folder' })
   return requests
 }
 
-const editRequests = (args: Record<string, unknown>, root: string) =>
-  fileRequests('edit', str(args['path']), root)
+const editRequests = (args: Record<string, unknown>, workspace: Workspace) =>
+  fileRequests('edit', str(args['path']), workspace)
+
+/** Reads a file by its path in the workspace and remembers when it last changed. */
+async function readTracked(tc: HostToolContext, given: string) {
+  const { folder, path } = tc.workspace.locate(given)
+  const file = await readText(folder.path, path)
+  return { ...file, folder, shown: tc.workspace.show(folder, file.path) }
+}
+
+async function writeTracked(
+  tc: HostToolContext,
+  given: string,
+  content: string,
+  expectedMtime?: number,
+) {
+  const { folder, path } = tc.workspace.locate(given)
+  const seen = expectedMtime ?? tc.reads.get(tc.workspace.show(folder, path)) ?? 0
+  const stamp = await writeText(folder.path, path, content, seen)
+  const shown = tc.workspace.show(folder, stamp.path)
+  tc.reads.set(shown, stamp.mtime)
+  return shown
+}
+
+const listed = ({ entries, truncated }: FileList, empty: string) =>
+  entries.length ? entries.join('\n') + (truncated ? TRUNCATED : '') : empty
+
+/** Lists a path of the workspace; with several folders, "." is all of them. */
+export async function listWorkspace(
+  workspace: Workspace,
+  given: string,
+  depth: number,
+): Promise<FileList> {
+  const everything = workspace.folders.length > 1 && given === '.'
+  const targets = everything
+    ? workspace.folders.map((folder) => ({ folder, path: '.' }))
+    : [workspace.locate(given)]
+  return gather(targets, async ({ folder, path }) => {
+    const { entries, truncated } = await listFiles(folder.path, path, depth)
+    return { entries: entries.map((e) => workspace.show(folder, e)), truncated }
+  })
+}
+
+async function gather<T>(targets: T[], list: (target: T) => Promise<FileList>): Promise<FileList> {
+  const lists = await Promise.all(targets.map(list))
+  return {
+    entries: lists.flatMap((l) => l.entries),
+    truncated: lists.some((l) => l.truncated),
+  }
+}
 
 function htmlToText(html: string): string {
   const doc = new DOMParser().parseFromString(html, 'text/html')
@@ -161,7 +246,7 @@ function htmlToText(html: string): string {
 
 export const HOST_TOOLS: HostToolSpec[] = [
   {
-    name: 'list_dir',
+    name: LIST_DIR,
     description: 'List files and folders. Respects .gitignore. Folders end with /.',
     effect: 'read',
     parameters: {
@@ -172,13 +257,15 @@ export const HOST_TOOLS: HostToolSpec[] = [
       },
     },
     async run(args, tc) {
-      const listing = await listFiles(tc.root, str(args['path']) || '.', int(args['depth'], 2))
-      if (!listing.entries.length) return '[Empty folder]'
-      return listing.entries.join('\n') + (listing.truncated ? TRUNCATED : '')
+      const path = str(args['path']) || '.'
+      return listed(
+        await listWorkspace(tc.workspace, path, int(args['depth'], 2)),
+        '[Empty folder]',
+      )
     },
   },
   {
-    name: 'read_file',
+    name: READ_FILE,
     description: 'Read a text file. Lines are prefixed with their number and a tab.',
     effect: 'read',
     parameters: {
@@ -190,10 +277,10 @@ export const HOST_TOOLS: HostToolSpec[] = [
       },
       required: ['path'],
     },
-    requests: (args, root) => fileRequests('read', str(args['path']), root),
+    requests: (args, workspace) => fileRequests('read', str(args['path']), workspace),
     async run(args, tc) {
-      const file = await readText(tc.root, str(args['path']))
-      tc.reads.set(file.path, file.mtime)
+      const file = await readTracked(tc, str(args['path']))
+      tc.reads.set(file.shown, file.mtime)
       return numbered(file.content, int(args['offset'], 1), int(args['limit'], DEFAULT_READ_LINES))
     },
   },
@@ -207,9 +294,13 @@ export const HOST_TOOLS: HostToolSpec[] = [
       required: ['pattern'],
     },
     async run(args, tc) {
-      const listing = await globFiles(tc.root, str(args['pattern']))
-      if (!listing.entries.length) return '[No files]'
-      return listing.entries.join('\n') + (listing.truncated ? TRUNCATED : '')
+      const { workspace } = tc
+      const targets = workspace.match(str(args['pattern']))
+      const files = await gather(targets, async ({ folder, pattern }) => {
+        const { entries, truncated } = await globFiles(folder.path, pattern)
+        return { entries: entries.map((e) => workspace.show(folder, e)), truncated }
+      })
+      return listed(files, '[No files]')
     },
   },
   {
@@ -225,10 +316,16 @@ export const HOST_TOOLS: HostToolSpec[] = [
       required: ['pattern'],
     },
     async run(args, tc) {
-      const found = await grepFiles(tc.root, str(args['pattern']), str(args['glob']))
-      if (!found.matches.length) return '[No matches]'
-      const lines = found.matches.map((m) => `${m.path}:${m.line}: ${m.text}`)
-      return lines.join('\n') + (found.truncated ? TRUNCATED : '')
+      const { workspace } = tc
+      const targets = workspace.match(str(args['glob']))
+      const found = await gather(targets, async ({ folder, pattern }) => {
+        const result = await grepFiles(folder.path, str(args['pattern']), pattern)
+        const lines = result.matches.map(
+          (m) => `${workspace.show(folder, m.path)}:${m.line}: ${m.text}`,
+        )
+        return { entries: lines, truncated: result.truncated }
+      })
+      return listed(found, '[No matches]')
     },
   },
   {
@@ -243,10 +340,7 @@ export const HOST_TOOLS: HostToolSpec[] = [
     },
     requests: editRequests,
     async run(args, tc) {
-      const path = normPath(tc.root, str(args['path']))
-      const stamp = await writeText(tc.root, path, str(args['content']), tc.reads.get(path) ?? 0)
-      tc.reads.set(stamp.path, stamp.mtime)
-      return `Wrote ${stamp.path}`
+      return `Wrote ${await writeTracked(tc, str(args['path']), str(args['content']))}`
     },
   },
   {
@@ -266,38 +360,45 @@ export const HOST_TOOLS: HostToolSpec[] = [
     },
     requests: editRequests,
     async run(args, tc) {
-      const path = normPath(tc.root, str(args['path']))
-      const seen = tc.reads.get(path)
-      if (seen === undefined) throw new Error(`Read ${path} before editing it`)
-      const file = await readText(tc.root, path)
-      if (file.mtime !== seen) throw new Error(`${path} changed since it was read. Read it again.`)
+      const path = str(args['path'])
+      const file = await readTracked(tc, path)
+      const seen = tc.reads.get(file.shown)
+      if (seen === undefined) throw new Error(`Read ${file.shown} before editing it`)
+      if (file.mtime !== seen) {
+        throw new Error(`${file.shown} changed since it was read. Read it again.`)
+      }
       const edit = replaceText(
         file.content,
         str(args['old_string']),
         str(args['new_string']),
         args['replace_all'] === true,
       )
-      const stamp = await writeText(tc.root, path, edit.content, file.mtime)
-      tc.reads.set(stamp.path, stamp.mtime)
+      const shown = await writeTracked(tc, path, edit.content, file.mtime)
       const count = edit.count > 1 ? ` (${edit.count} places)` : ''
-      return `Edited ${stamp.path}${count}${edit.fuzzy ? '. Matched ignoring whitespace.' : ''}`
+      return `Edited ${shown}${count}${edit.fuzzy ? '. Matched ignoring whitespace.' : ''}`
     },
   },
   {
     name: 'run_command',
     description:
-      'Run a shell command in the root folder and return its output and exit code. It cannot read input; use non-interactive flags. Background processes are stopped when it ends.',
+      'Run a shell command in a project folder and return its output and exit code. It cannot read input; use non-interactive flags. Background processes are stopped when it ends.',
     effect: 'exec',
     parameters: {
       type: 'object',
       properties: {
         command: { type: 'string' },
+        folder: {
+          type: 'string',
+          description: 'Name of the folder to run in, if there are several. Default: the first',
+        },
         timeout: { type: 'integer', description: 'Seconds' },
       },
       required: ['command'],
     },
-    requests(args, root) {
-      const cmd = analyzeCommand(str(args['command']), root)
+    requests(args, workspace) {
+      const roots = workspace.folders.map((f) => f.path)
+      const cwd = workspace.byName(str(args['folder'])).path
+      const cmd = analyzeCommand(str(args['command']), cwd, roots)
       if (cmd.safe && !cmd.outside.length) return [{ kind: 'read' }]
       const requests: PermissionRequest[] = cmd.rules.map((rule) => ({
         kind: 'bash',
@@ -312,7 +413,7 @@ export const HOST_TOOLS: HostToolSpec[] = [
     async run(args, tc) {
       const { output, code, timedOut } = await runCommand({
         id: tc.callId,
-        root: tc.root,
+        root: tc.workspace.byName(str(args['folder'])).path,
         command: str(args['command']),
         timeout: Math.min(int(args['timeout'], tc.timeout), tc.timeout),
         signal: tc.signal,
@@ -324,6 +425,33 @@ export const HOST_TOOLS: HostToolSpec[] = [
           : output
       const status = timedOut ? 'Timed out' : `Exit code ${code ?? 'unknown'}`
       return `${tail}${tail && !tail.endsWith('\n') ? '\n' : ''}[${status}]`
+    },
+  },
+  {
+    name: READ_SKILL,
+    description:
+      'Load a skill: instructions for one kind of task. Set file to read another file the skill refers to.',
+    effect: 'read',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        file: { type: 'string', description: 'Path in the skill folder. Default: SKILL.md' },
+      },
+      required: ['name'],
+    },
+    requests: (args) => [
+      { kind: 'read' },
+      ...(isSensitive(str(args['file']))
+        ? [{ kind: 'sensitive' as const, reason: SENSITIVE }]
+        : []),
+    ],
+    async run(args, tc) {
+      const name = str(args['name'])
+      const skill = tc.skills.find((s) => s.name === name)
+      if (!skill) throw new Error(`Unknown skill: ${name}`)
+      const content = await skill.read(str(args['file']) || 'SKILL.md')
+      return skill.folder ? `Skill folder: ${skill.folder}\n\n${content}` : content
     },
   },
   {

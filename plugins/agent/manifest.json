@@ -1,15 +1,41 @@
 {
   "id": "simplellm.agent",
   "name": "Agent",
-  "description": "Works on tasks in a folder: reads and edits files and runs commands.",
+  "description": "Works on tasks in a project's folders: reads and edits files and runs commands.",
   "publisher": "SimpleLLM",
-  "version": "1.0.0",
-  "host": "^1.1.0",
+  "version": "1.2.0",
+  "host": "^1.3.0",
   "permissions": ["model", "workspace:read", "workspace:write", "process:exec", "web"],
   "main": "main.js",
   "contributes": {
-    "modes": [{ "id": "agent", "label": "Agent", "folder": true }],
+    "modes": [
+      {
+        "id": "agent",
+        "label": "Agent",
+        "folder": true
+      }
+    ],
     "settings": [
+      {
+        "key": "permission",
+        "label": "Permission in new chats",
+        "type": "select",
+        "default": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "Auto"
+          },
+          {
+            "value": "manual",
+            "label": "Manual"
+          },
+          {
+            "value": "plan",
+            "label": "Plan"
+          }
+        ]
+      },
       {
         "key": "maxSteps",
         "label": "Max steps",
@@ -25,6 +51,19 @@
         "default": 120,
         "min": 5,
         "max": 3600
+      },
+      {
+        "key": "homeSkills",
+        "label": "Use skills from the home folder",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "instructions",
+        "label": "Instructions",
+        "type": "text",
+        "multiline": true,
+        "default": ""
       }
     ]
   }

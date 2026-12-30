@@ -1,0 +1,86 @@
+import type { WorkspaceFolder } from '@plugins/sdk'
+
+import { isOutside } from './shell'
+
+const clean = (path: string) =>
+  path
+    .replace(/\\/g, '/')
+    .replace(/\/+/g, '/')
+    .replace(/^(\.\/)+/, '')
+    .replace(/\/$/, '') || '.'
+
+/** The part of `path` below `base`, or null when it does not start with it. */
+function below(base: string, path: string): string | null {
+  const [prefix, given] = [clean(base), clean(path)]
+  if (given === prefix) return '.'
+  return given.startsWith(`${prefix}/`) ? given.slice(prefix.length + 1) : null
+}
+
+export const folderName = (path: string) => clean(path).split('/').at(-1) || path
+
+/** Folders with a unique name each, so that a path can start with the name of its folder. */
+function named(paths: readonly string[]): WorkspaceFolder[] {
+  const folders: WorkspaceFolder[] = []
+  for (const path of paths) {
+    const base = folderName(path)
+    let name = base
+    for (let n = 2; folders.some((f) => f.name === name); n++) name = `${base}-${n}`
+    folders.push({ name, path })
+  }
+  return folders
+}
+
+/**
+ * The folders of a run. With one folder, paths are relative to it. With several, they start with a
+ * folder's name, such as `api/src/main.ts`.
+ */
+export function createWorkspace(paths: readonly string[]) {
+  const folders = named(paths)
+  const [first] = folders
+
+  function show(folder: WorkspaceFolder, path: string): string {
+    if (folders.length === 1) return path
+    return path === '.' ? folder.name : `${folder.name}/${path}`
+  }
+
+  function locate(path: string): { folder: WorkspaceFolder; path: string } {
+    if (!first) throw new Error('No folder selected')
+    if (folders.length === 1) {
+      return { folder: first, path: below(first.path, path) ?? clean(path) }
+    }
+    for (const folder of folders) {
+      const rest = below(folder.path, path) ?? below(folder.name, path)
+      if (rest !== null) return { folder, path: rest }
+    }
+    const names = folders.map((f) => `${f.name}/`).join(', ')
+    throw new Error(`Start the path with a folder: ${names}`)
+  }
+
+  /** The folders a glob applies to, with the pattern to use in each. */
+  function match(pattern: string): { folder: WorkspaceFolder; pattern: string }[] {
+    if (folders.length > 1) {
+      for (const folder of folders) {
+        const rest = below(folder.name, pattern)
+        if (rest !== null) return [{ folder, pattern: rest === '.' ? '**' : rest }]
+      }
+    }
+    return folders.map((folder) => ({ folder, pattern }))
+  }
+
+  function byName(name: string): WorkspaceFolder {
+    const folder = name ? folders.find((f) => f.name === name) : first
+    if (!folder) throw new Error(`Unknown folder: ${name}`)
+    return folder
+  }
+
+  return { folders, root: first?.path ?? '', show, locate, match, byName }
+}
+
+export type Workspace = ReturnType<typeof createWorkspace>
+
+/** Adds a folder to a project's list, unless one of them already contains it or lies inside it. */
+export function withFolder(folders: readonly string[], path: string): string[] {
+  const overlap = folders.find((f) => !isOutside(path, f) || !isOutside(f, path))
+  if (overlap) throw new Error(`${path} overlaps ${overlap}`)
+  return [...folders, path]
+}

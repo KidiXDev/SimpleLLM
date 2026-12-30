@@ -38,6 +38,7 @@ describe('plugin manifests', () => {
     const settings = [
       { key: 'n', label: 'N', type: 'number', default: 1, min: 0, max: 5 },
       { key: 't', label: 'T', type: 'text', default: '' },
+      { key: 'm', label: 'M', type: 'text', default: '', multiline: true },
       { key: 'b', label: 'B', type: 'boolean', default: true },
       {
         key: 's',

@@ -2,11 +2,19 @@
  * @typedef {import('../sdk').Permission} Permission
  * @typedef {import('../sdk').RunContext} RunContext
  * @typedef {import('../sdk').ToolCall} ToolCall
+ * @typedef {import('../sdk').SkillInfo} SkillInfo
+ * @typedef {import('../sdk').PluginContext['settings']} Settings
  * @typedef {{
- *   root: string
+ *   name: string
+ *   path: string
  *   git: boolean
- *   tree: string[]
  *   instructions: { file: string, text: string } | null
+ * }} Folder
+ * @typedef {{
+ *   folders: Folder[]
+ *   tree: string[]
+ *   skills: SkillInfo[]
+ *   userInstructions: string
  * }} Environment
  */
 
@@ -15,6 +23,7 @@ const UPDATE_TODOS = 'update_todos'
 
 const MAX_INSTRUCTION_CHARS = 20_000
 const MAX_TREE_ENTRIES = 80
+const MAX_SKILL_DESCRIPTION = 400
 const INSTRUCTION_FILES = ['AGENTS.md', 'CLAUDE.md']
 
 function platform() {
@@ -25,7 +34,7 @@ function platform() {
 
 /** @type {Record<Permission, string>} */
 const MODE_RULES = {
-  auto: 'File changes and commands run without asking, except risky commands and paths outside the folder.',
+  auto: 'File changes and commands run without asking, except risky commands and paths outside the project.',
   manual:
     'The user approves each file change and each command that is not read-only. If they deny one, read their reason, adjust, and do not retry the same call.',
   plan: `You are in plan mode. You can read, search and run read-only commands such as ls, cat, grep and git log, but you cannot change anything. Investigate until you understand the task, then call ${SUBMIT_PLAN} once with a concise, numbered plan in Markdown that names the files to change. Do not attempt edits.`,
@@ -36,13 +45,38 @@ const GUIDELINES = `# How to work
 - Understand before changing: use glob, grep and read_file to find the relevant code and its conventions. Mimic the existing style, libraries and patterns; do not assume a library is available without checking.
 - Call independent tools in parallel in one turn, such as several read_file or grep calls.
 - Use the dedicated tools instead of shell equivalents: read_file, not cat; grep, not grep or rg in the shell; glob, not find; edit_file, not sed.
+- When the user writes @path, they mean that file or folder of the project. It is already loaded when it exists.
 - Read a file before editing it. Keep edits minimal and focused on the task. Do not add comments that only restate the code.
+- Project instructions below apply to everything in their folder. A subfolder can have its own ${INSTRUCTION_FILES.join(' or ')}: read it before you change files there.
 - After changing code, verify it: run the project's tests, type checker or linter if they exist. Fix what you broke.
 - Commands must not need input. Never run long-lived servers or watchers; they are stopped when the command ends.
 - Never commit, push, or change git history unless the user asks. Never undo changes you did not make.
 - Never read or print secrets such as .env files unless the task needs it.
 - For tasks with three or more steps, keep a todo list with ${UPDATE_TODOS} and update it as you go.
 - When done, reply with a short summary: what changed (with file paths), how you verified it, and anything left to do.`
+
+/** @param {Folder} folder */
+const git = (folder) => `Git repository: ${folder.git ? 'yes' : 'no'}`
+
+/** @param {Folder[]} folders */
+function folderSection(folders) {
+  const [first] = folders
+  if (first && folders.length === 1) {
+    return `Folder: ${first.path}\n${git(first)}\nPaths are relative to the folder, and commands run in it.`
+  }
+  const list = folders.map((f) => `- ${f.name}: ${f.path}. ${git(f)}`).join('\n')
+  return `The project has several folders:\n${list}\nStart every path with the folder's name, such as ${first?.name}/README.md. Commands run in the folder you name, with paths relative to it. A change can need work in more than one folder.`
+}
+
+/** @param {SkillInfo[]} skills */
+function skillSection(skills) {
+  if (!skills.length) return ''
+  const list = skills
+    .filter((s) => s.automatic)
+    .map((s) => `- ${s.name}: ${s.description.slice(0, MAX_SKILL_DESCRIPTION)}`)
+    .join('\n')
+  return `# Skills\nInstructions for specific kinds of tasks. When one fits the task, load it with read_skill before you start, and follow it. When the user writes /name, that skill is already loaded: follow it.\n${list}`
+}
 
 /**
  * @param {Environment} env
@@ -54,13 +88,18 @@ function systemPrompt(env, permission) {
     env.tree.slice(0, MAX_TREE_ENTRIES).join('\n') +
     (env.tree.length > MAX_TREE_ENTRIES ? '\n…' : '')
   return [
-    "You are an autonomous software engineering agent. You complete tasks in the user's project folder by reading code, editing files and running commands with the tools provided.",
+    "You are an autonomous software engineering agent. You complete tasks in the user's project by reading code, editing files and running commands with the tools provided.",
     GUIDELINES,
     `# Permission mode\n${MODE_RULES[permission]}`,
-    `# Environment\nFolder: ${env.root}\nPlatform: ${os}, commands run with ${shell} in the folder\nGit repository: ${env.git ? 'yes' : 'no'}\nToday: ${new Date().toDateString()}\nPaths are relative to the folder.`,
+    `# Environment\nPlatform: ${os}, commands run with ${shell}\nToday: ${new Date().toDateString()}\n${folderSection(env.folders)}`,
     tree && `# Top-level files\n${tree}`,
-    env.instructions &&
-      `# Project instructions (${env.instructions.file})\n${env.instructions.text.slice(0, MAX_INSTRUCTION_CHARS)}`,
+    skillSection(env.skills),
+    env.userInstructions && `# User instructions\n${env.userInstructions}`,
+    ...env.folders.map(
+      ({ instructions }) =>
+        instructions &&
+        `# Project instructions (${instructions.file})\n${instructions.text.slice(0, MAX_INSTRUCTION_CHARS)}`,
+    ),
   ]
     .filter(Boolean)
     .join('\n\n')
@@ -68,22 +107,37 @@ function systemPrompt(env, permission) {
 
 /**
  * @param {RunContext} run
- * @returns {Promise<Environment>}
+ * @param {import('../sdk').WorkspaceFolder} folder
+ * @returns {Promise<Folder>}
  */
-async function environment(run) {
-  const [git, tree, ...texts] = await Promise.all([
-    run.readFile('.git/HEAD'),
-    run.listDir('.', 1),
-    ...INSTRUCTION_FILES.map((f) => run.readFile(f)),
-  ])
-  const found = texts.findIndex((t) => t !== null)
+async function describeFolder(run, folder) {
+  const prefix = run.folders.length > 1 ? `${folder.name}/` : ''
+  const files = INSTRUCTION_FILES.map((name) => prefix + name)
+  const [head, ...texts] = await Promise.all(
+    [`${prefix}.git/HEAD`, ...files].map((file) => run.readFile(file)),
+  )
+  const found = texts.findIndex((text) => text?.trim())
   const text = texts[found]
   return {
-    root: run.root,
-    git: git !== null,
-    tree,
-    instructions: text ? { file: INSTRUCTION_FILES[found] ?? '', text } : null,
+    ...folder,
+    git: head !== null,
+    instructions: text ? { file: files[found] ?? '', text } : null,
   }
+}
+
+/**
+ * @param {RunContext} run
+ * @param {Settings} settings
+ * @returns {Promise<Environment>}
+ */
+async function environment(run, settings) {
+  const [folders, tree, skills, instructions] = await Promise.all([
+    Promise.all(run.folders.map((folder) => describeFolder(run, folder))),
+    run.listDir('.', 1),
+    run.skills(),
+    settings.get('instructions'),
+  ])
+  return { folders, tree, skills, userInstructions: String(instructions ?? '').trim() }
 }
 
 /**
@@ -103,9 +157,12 @@ function batches(calls, readOnly) {
   return out
 }
 
-/** @param {RunContext} run */
-async function runAgent(run) {
-  const env = await environment(run)
+/**
+ * @param {RunContext} run
+ * @param {Settings} settings
+ */
+async function runAgent(run, settings) {
+  const env = await environment(run, settings)
   let retriedLength = false
   for (;;) {
     const [permission, available] = await Promise.all([run.permission(), run.tools.list()])
@@ -134,10 +191,11 @@ async function runAgent(run) {
 /** @type {import('../sdk').Plugin} */
 const plugin = {
   activate(context) {
-    context.modes.register({ id: 'agent', run: runAgent })
+    context.modes.register({ id: 'agent', run: (run) => runAgent(run, context.settings) })
     context.commands.register({
       id: 'new-chat',
       label: 'New agent chat',
+      menus: ['palette', 'composer'],
       run: (command) => command.newChat('agent'),
     })
     context.tools.register({

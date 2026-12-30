@@ -3,6 +3,7 @@ import type {
   LibraryItems,
   LibraryKind,
   PluginManifest,
+  PluginPermission,
   SettingValue,
 } from '@plugins/sdk'
 import { toast } from 'vue-sonner'
@@ -41,6 +42,8 @@ const MAX_NOTIFY_CHARS = 300
 const MAX_STORAGE_CHARS = 5_000_000
 const DEFAULT_COMMAND_TIMEOUT = 120
 const MAX_COMMAND_TIMEOUT = 3600
+/** What a chat in Auto can do without the user's approval. */
+const UNATTENDED = ['workspace:write', 'process:exec'] as const
 const ROLES = ['system', 'user', 'assistant'] as const
 
 export interface ApiHost {
@@ -137,7 +140,7 @@ function useLibrary() {
     projects: {
       list: () => projects.projects,
       save: (raw) => {
-        const blank = { name: '', instructions: '', workspaceId: null }
+        const blank = { name: '', instructions: '', workspaceId: null, folders: [] }
         const project = patched(projects.projects, blank, ['name', 'instructions'], raw)
         return saved(project, projects.save)
       },
@@ -186,17 +189,23 @@ function projectId(value: unknown): string | undefined {
   return id
 }
 
-const info = (c: Conversation): ChatInfo => ({
-  id: c.id,
-  title: c.title,
-  mode: c.agent?.mode ?? c.mode,
-  folder: c.agent?.root || null,
-  projectId: c.projectId,
-  pinned: c.pinned,
-  archived: c.archived,
-  createdAt: c.createdAt,
-  updatedAt: c.updatedAt,
-})
+const chatFolders = (c: Conversation) => (c.agent ? useProjects().foldersOf(c) : [])
+
+function info(c: Conversation): ChatInfo {
+  const folders = chatFolders(c)
+  return {
+    id: c.id,
+    title: c.title,
+    mode: c.agent?.mode ?? c.mode,
+    folder: folders[0] ?? null,
+    folders,
+    projectId: c.projectId,
+    pinned: c.pinned,
+    archived: c.archived,
+    createdAt: c.createdAt,
+    updatedAt: c.updatedAt,
+  }
+}
 
 function createStorage(key: string) {
   let loaded: Promise<Map<string, unknown>> | undefined
@@ -227,6 +236,11 @@ export function createApi(manifest: PluginManifest, host: ApiHost): ApiCall {
   const storage = createStorage(storageKey(manifest.id))
   const picked = new Set<string>()
 
+  function requirePermission(action: string, needed: PluginPermission) {
+    if (manifest.permissions.includes(needed)) return
+    throw new Error(`${action} needs the ${needed} permission (${PERMISSION_LABELS[needed]})`)
+  }
+
   const visible = () => chats.conversations.filter((c) => !c.private)
 
   function chat(id: unknown): Conversation {
@@ -237,7 +251,7 @@ export function createApi(manifest: PluginManifest, host: ApiHost): ApiCall {
 
   function folder(value: unknown): string {
     const root = required(value, 'The folder')
-    if (!picked.has(root) && !visible().some((c) => c.agent?.root === root)) {
+    if (!picked.has(root) && !visible().some((c) => chatFolders(c).includes(root))) {
       throw new Error('Choose this folder with files.pickFolder first')
     }
     return root
@@ -260,13 +274,16 @@ export function createApi(manifest: PluginManifest, host: ApiHost): ApiCall {
         projectId: projectId(options['projectId']) ?? null,
       })
       c.title = optionalText(options['title'], 'title')?.trim() || c.title
-      if (c.agent) c.agent.root = root
+      if (c.agent) Object.assign(c.agent, { root, permission: 'manual' })
       return c.id
     },
     'chats.send': async (_signal, id, message) => {
       const c = chat(id)
       const content = required(message, 'The message')
       if (chats.isRunning(c.id)) throw new Error('This chat is still replying')
+      if (c.agent?.permission === 'auto') {
+        for (const needed of UNATTENDED) requirePermission('chats.send to a chat in Auto', needed)
+      }
       await chats.send(c, content)
       const reply = chats.messages[c.id]?.at(-1)
       const variant = reply && activeVariant(reply)
@@ -409,9 +426,7 @@ export function createApi(manifest: PluginManifest, host: ApiHost): ApiCall {
 
   return async (method, args, signal) => {
     const needed = API_PERMISSIONS[method]
-    if (needed && !manifest.permissions.includes(needed)) {
-      throw new Error(`${method} needs the ${needed} permission (${PERMISSION_LABELS[needed]})`)
-    }
+    if (needed) requirePermission(method, needed)
     return handlers[method](signal, ...args)
   }
 }
