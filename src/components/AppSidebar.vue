@@ -27,6 +27,8 @@ import ChatIcon from '@/components/ChatIcon.vue'
 import ContextActions from '@/components/ContextActions.vue'
 import DeleteConfirmDialog from '@/components/DeleteConfirmDialog.vue'
 import DropdownActions from '@/components/DropdownActions.vue'
+import IconSwitch from '@/components/IconSwitch.vue'
+import ModeSwitch from '@/components/ModeSwitch.vue'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -210,14 +212,22 @@ const THEMES = [
     <SidebarHeader class="gap-3 px-3 pt-3">
       <div class="flex h-8 items-center justify-between pl-1">
         <span class="text-[0.9375rem] font-bold tracking-tight">SimpleLLM</span>
-        <Tooltip>
-          <TooltipTrigger as-child>
-            <Button size="icon-sm" variant="ghost" aria-label="Private chat" @click="startPrivate">
-              <GhostIcon />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="right">Private chat</TooltipContent>
-        </Tooltip>
+        <div class="flex items-center gap-1">
+          <ModeSwitch />
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label="Private chat"
+                @click="startPrivate"
+              >
+                <GhostIcon />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="right">Private chat</TooltipContent>
+          </Tooltip>
+        </div>
       </div>
       <Button as-child class="press h-10 w-full justify-start gap-2 rounded-xl px-3">
         <RouterLink to="/"><SquarePenIcon /> New chat</RouterLink>
@@ -309,24 +319,7 @@ const THEMES = [
           </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>
-      <div
-        class="flex gap-0.5 rounded-lg bg-sidebar-accent p-0.5"
-        role="radiogroup"
-        aria-label="Theme"
-      >
-        <button
-          v-for="t in THEMES"
-          :key="t.value"
-          type="button"
-          role="radio"
-          :aria-checked="theme === t.value"
-          :aria-label="t.label"
-          class="grid size-7 place-items-center rounded-md text-sidebar-foreground/60 transition-colors hover:text-sidebar-foreground aria-checked:bg-sidebar aria-checked:text-sidebar-foreground aria-checked:shadow-sm [&_svg]:size-3.5"
-          @click="theme = t.value"
-        >
-          <component :is="t.icon" />
-        </button>
-      </div>
+      <IconSwitch v-model="theme" :options="THEMES" label="Theme" />
     </SidebarFooter>
   </Sidebar>
 

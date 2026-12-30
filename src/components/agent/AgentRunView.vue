@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BotIcon, CheckIcon, CircleIcon, FileIcon, LoaderCircleIcon, Undo2Icon } from '@lucide/vue'
+import { CheckIcon, CircleIcon, FileIcon, LoaderCircleIcon, Undo2Icon } from '@lucide/vue'
 import { computed, ref } from 'vue'
 
 import ChainOfThought from '@/components/chat/ChainOfThought.vue'
@@ -26,6 +26,7 @@ import {
   TraceLine,
   TraceTitle,
 } from '@/components/ui/trace'
+import { useModeIcon } from '@/composables/useModeIcon'
 import { formatDuration } from '@/lib/duration'
 import { hostname, openExternal } from '@/lib/links'
 import { reportError } from '@/lib/notify'
@@ -49,6 +50,7 @@ const props = defineProps<{
 
 const chats = useChats()
 const plugins = usePlugins()
+const modeIcon = useModeIcon()
 
 type Segment =
   | { kind: 'text' | 'reasoning'; item: Extract<RunItem, { type: 'text' | 'reasoning' }> }
@@ -164,7 +166,7 @@ async function approvePlan(permission: Permission) {
       <Trace>
         <TraceCollapsibleTrigger>
           <TraceLine>
-            <TraceIcon><BotIcon /></TraceIcon>
+            <TraceIcon><component :is="modeIcon(conversation.agent?.mode)" /></TraceIcon>
             <TraceTitle v-if="streaming && run.startedAt">
               Working for <Elapsed :since="run.startedAt" :before="run.elapsed ?? 0" />
             </TraceTitle>

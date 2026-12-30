@@ -1,12 +1,5 @@
 <script setup lang="ts">
-import {
-  BotIcon,
-  DownloadIcon,
-  EllipsisIcon,
-  FolderIcon,
-  GhostIcon,
-  MessageSquareIcon,
-} from '@lucide/vue'
+import { DownloadIcon, EllipsisIcon, FolderIcon, GhostIcon } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -117,10 +110,6 @@ const modeId = computed(() => conversation.value?.agent?.mode ?? 'chat')
 const mode = computed(() => plugins.modeInfo(modeId.value))
 const modeLocked = computed(() => isAgent.value && !(modeId.value in plugins.modes))
 const modePlugin = computed(() => plugins.modePlugin(modeId.value)?.manifest)
-const modeOptions = computed(() => [
-  { value: 'chat', label: 'Chat', icon: MessageSquareIcon },
-  ...plugins.activeModes.map((m) => ({ value: m.id, label: m.label, icon: BotIcon })),
-])
 
 const approving = ref<string | null>(null)
 
@@ -130,12 +119,6 @@ async function enableMode() {
   if (plugins.missing(id).length) approving.value = id
   else await plugins.setEnabled(id, true)
 }
-const showModes = computed(
-  () =>
-    (plugins.activeModes.length > 0 || isAgent.value) &&
-    !messages.value.length &&
-    conversation.value?.mode !== 'roleplay',
-)
 const folders = computed(() =>
   mode.value?.folder && conversation.value ? projects.foldersOf(conversation.value) : null,
 )
@@ -181,23 +164,6 @@ const mentions = computed<MentionSource | null>(() => {
     image: (path) => readImage(workspace, path),
   }
 })
-
-async function setMode(next: string) {
-  const c = conversation.value
-  if (c) {
-    if (next === 'chat') return chats.update(c, { mode: 'chat', agent: null })
-    const agent = {
-      mode: next,
-      root: c.agent?.root ?? '',
-      permission: plugins.defaultPermission(next),
-    }
-    return chats.update(c, { mode: 'agent', agent })
-  }
-  if (next === 'chat') return
-  const created = chats.create({ mode: next })
-  created.webSearch = draftWebSearch.value
-  await router.push(`/c/${created.id}`)
-}
 
 async function addFolder(c: Conversation): Promise<boolean> {
   const path = await pickFolder()
@@ -258,13 +224,6 @@ const pickerModel = computed(() => {
   <div class="flex h-full min-w-0 flex-col">
     <PageHeader>
       <ModelPicker :provider-id="pickerProvider" :model="pickerModel" @change="setModel" />
-      <Segmented
-        v-if="showModes"
-        :model-value="modeId"
-        :options="modeOptions"
-        label="Mode"
-        @update:model-value="setMode($event).catch(reportError)"
-      />
       <Select
         v-if="settings.workspaces.length && !messages.length && conversation?.mode !== 'roleplay'"
         :model-value="conversation?.workspaceId ?? undefined"
