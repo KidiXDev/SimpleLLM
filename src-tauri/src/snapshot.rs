@@ -1,5 +1,5 @@
-//! Per-chat checkpoints in a separate git dir whose work tree is the agent folder, so the
-//! project's own repository is never touched. Respects the project's .gitignore.
+//! Per-chat checkpoints in a separate git dir per agent folder, whose work tree is that folder, so
+//! the project's own repository is never touched. Respects the project's .gitignore.
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -137,14 +137,25 @@ pub async fn snapshot_revert(
     revert(&dir, &root, &from, &files).await
 }
 
+/// Removes the checkpoints of a chat: `id` for its first folder and `id-1`, `id-2`… for the others.
+fn delete(base: &Path, id: &str) -> Result<(), String> {
+    git_dir(base, id)?;
+    let Ok(entries) = fs::read_dir(base.join("snapshots")) else {
+        return Ok(());
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let rest = name.to_str().and_then(|n| n.strip_prefix(id));
+        if rest.is_some_and(|r| r.is_empty() || r.starts_with('-')) {
+            fs::remove_dir_all(entry.path()).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn snapshot_delete(app: AppHandle, id: String) -> Result<(), String> {
-    let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    match fs::remove_dir_all(git_dir(&base, &id)?) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e.to_string()),
-    }
+    delete(&app.path().app_data_dir().map_err(|e| e.to_string())?, &id)
 }
 
 #[cfg(test)]
@@ -181,6 +192,20 @@ mod tests {
         );
         assert!(!root.join("new.txt").exists());
         assert!(changes(&dir, &root, &before).await.unwrap().is_empty());
+    }
+
+    #[test]
+    fn deletes_every_folder_of_one_chat() {
+        let base = std::env::temp_dir().join(format!("simplellm-del-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        for id in ["chat1", "chat1-1", "chat10"] {
+            fs::create_dir_all(git_dir(&base, id).unwrap()).unwrap();
+        }
+        delete(&base, "chat1").unwrap();
+        assert!(!git_dir(&base, "chat1").unwrap().exists());
+        assert!(!git_dir(&base, "chat1-1").unwrap().exists());
+        assert!(git_dir(&base, "chat10").unwrap().exists());
+        assert!(delete(&base, "").is_err());
     }
 
     #[test]

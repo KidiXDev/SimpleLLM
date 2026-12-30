@@ -12,12 +12,14 @@ use serde::Serialize;
 const MAX_READ_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_ENTRIES: usize = 500;
 const MAX_MATCHES: usize = 200;
+const MAX_FOUND: usize = 30;
+const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
 const MAX_LINE_CHARS: usize = 300;
 
 #[derive(Serialize)]
 pub struct FileText {
     path: String,
-    content: String,
+    pub(crate) content: String,
     mtime: u64,
 }
 
@@ -215,6 +217,43 @@ pub fn glob(root: &str, pattern: &str) -> Result<Listing, String> {
     Ok(Listing { entries, truncated })
 }
 
+/// Files and folders whose path contains `query`, ignoring case. Names that start with it come
+/// first, then names that contain it, then shorter paths.
+pub fn find(root: &str, query: &str) -> Result<Vec<String>, String> {
+    let root = canonical_root(root)?;
+    let query = query.to_lowercase();
+    let mut found = Vec::new();
+    for entry in walker(&root, None).flatten() {
+        if entry.depth() == 0 {
+            continue;
+        }
+        let mut path = relative(&root, entry.path());
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        let rank = match name.find(&query) {
+            Some(0) => 0,
+            Some(_) => 1,
+            None if path.to_lowercase().contains(&query) => 2,
+            None => continue,
+        };
+        if entry.file_type().is_some_and(|t| t.is_dir()) {
+            path.push('/');
+        }
+        found.push((rank, entry.depth(), path));
+    }
+    found.sort();
+    found.truncate(MAX_FOUND);
+    Ok(found.into_iter().map(|(_, _, path)| path).collect())
+}
+
+pub fn bytes(root: &str, path: &str) -> Result<Vec<u8>, String> {
+    let file = resolve(&canonical_root(root)?, path)?;
+    let meta = fs::metadata(&file).map_err(|_| format!("No such file: {path}"))?;
+    if meta.len() > MAX_IMAGE_BYTES {
+        return Err(format!("{path} is larger than 10 MB"));
+    }
+    fs::read(&file).map_err(|e| e.to_string())
+}
+
 pub fn grep(root: &str, pattern: &str, glob: Option<&str>) -> Result<GrepResult, String> {
     let root = canonical_root(root)?;
     let regex = Regex::new(pattern).map_err(|e| e.to_string())?;
@@ -287,6 +326,16 @@ pub fn ws_grep(root: String, pattern: String, glob: Option<String>) -> Result<Gr
     grep(&root, &pattern, glob.as_deref())
 }
 
+#[tauri::command(async)]
+pub fn ws_find(root: String, query: String) -> Result<Vec<String>, String> {
+    find(&root, &query)
+}
+
+#[tauri::command(async)]
+pub fn ws_bytes(root: String, path: String) -> Result<tauri::ipc::Response, String> {
+    bytes(&root, &path).map(tauri::ipc::Response::new)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -330,6 +379,24 @@ mod tests {
         assert!(write(r, "src/a.txt", "two", stamp.mtime).is_ok());
         assert_eq!(read(r, "src/a.txt").unwrap().content, "two");
         assert!(write(r, ".git/config", "x", 0).is_err());
+    }
+
+    #[test]
+    fn find_ranks_names_before_paths_and_ignores_case() {
+        let root = temp_root("find");
+        let r = root.to_str().unwrap();
+        for path in ["src/Main.ts", "src/domain.ts", "main/x.ts", ".git/main"] {
+            fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+            fs::write(root.join(path), "").unwrap();
+        }
+        assert_eq!(
+            find(r, "MAIN").unwrap(),
+            vec!["main/", "src/Main.ts", "src/domain.ts", "main/x.ts"]
+        );
+        assert_eq!(find(r, "src/ma").unwrap(), vec!["src/Main.ts"]);
+        assert_eq!(find(r, "").unwrap()[0], "main/");
+        assert!(bytes(r, "src/Main.ts").is_ok());
+        assert!(bytes(r, "../x.png").is_err());
     }
 
     #[test]

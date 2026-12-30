@@ -1,4 +1,5 @@
 mod process;
+mod skills;
 mod snapshot;
 mod views;
 mod workspace;
@@ -89,6 +90,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/008_plugin_modes.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 9,
+            description: "project_folders",
+            sql: include_str!("../migrations/009_project_folders.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 
@@ -126,8 +133,11 @@ pub fn run() {
             workspace::ws_list,
             workspace::ws_glob,
             workspace::ws_grep,
+            workspace::ws_find,
+            workspace::ws_bytes,
             process::proc_run,
             process::proc_kill,
+            skills::skill_files,
             snapshot::snapshot_track,
             snapshot::snapshot_changes,
             snapshot::snapshot_revert,
