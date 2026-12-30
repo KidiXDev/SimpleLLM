@@ -1,31 +1,18 @@
 <script setup lang="ts">
 import { TriangleAlertIcon } from '@lucide/vue'
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 
 import { Button } from '@/components/ui/button'
-import {
-  CodeBlock,
-  CodeBlockContent,
-  CodeBlockHeader,
-  CodeBlockLine,
-  CodeBlockTitle,
-} from '@/components/ui/code-block'
 import { Input } from '@/components/ui/input'
 import type { ToolItem } from '@/lib/types'
 import { usePlugins, type Answer } from '@/stores/plugins'
 
-import { parseArgs } from './toolInfo'
+import ToolInput from './ToolInput.vue'
 
 const props = defineProps<{ item: ToolItem }>()
 
 const plugins = usePlugins()
 const feedback = ref('')
-const args = computed(() => parseArgs(props.item.args))
-const str = (key: string) => {
-  const v = args.value[key]
-  return typeof v === 'string' ? v : ''
-}
-const lines = (text: string) => text.split('\n')
 
 const answer = (value: Answer) =>
   plugins.answer(props.item.id, value, value === 'deny' ? feedback.value.trim() : undefined)
@@ -40,36 +27,7 @@ const answer = (value: Answer) =>
     >
       <TriangleAlertIcon class="size-4 shrink-0" /> {{ reason }}
     </p>
-    <CodeBlock v-if="item.name === 'edit_file'" size="sm">
-      <CodeBlockHeader>
-        <CodeBlockTitle>
-          {{ str('path') }}{{ args['replace_all'] === true ? ' · all matches' : '' }}
-        </CodeBlockTitle>
-      </CodeBlockHeader>
-      <CodeBlockContent wrap class="max-h-72">
-        <CodeBlockLine
-          v-for="(line, i) in lines(str('old_string'))"
-          :key="`o${i}`"
-          variant="removed"
-          >{{ line }}</CodeBlockLine
-        >
-        <CodeBlockLine
-          v-for="(line, i) in lines(str('new_string'))"
-          :key="`n${i}`"
-          variant="added"
-          >{{ line }}</CodeBlockLine
-        >
-      </CodeBlockContent>
-    </CodeBlock>
-    <CodeBlock v-else-if="item.name === 'write_file'" size="sm">
-      <CodeBlockHeader><CodeBlockTitle>{{ str('path') }}</CodeBlockTitle></CodeBlockHeader>
-      <CodeBlockContent wrap class="max-h-72">{{ str('content') }}</CodeBlockContent>
-    </CodeBlock>
-    <CodeBlock v-else size="sm">
-      <CodeBlockContent wrap class="max-h-48">{{
-        str('command') || str('url') || str('path') || item.args
-      }}</CodeBlockContent>
-    </CodeBlock>
+    <ToolInput :item="item" />
     <div class="flex flex-wrap items-center gap-2">
       <Button size="sm" class="rounded-lg" @click="answer('allow')">Allow</Button>
       <Button
