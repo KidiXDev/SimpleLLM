@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { CopyIcon, MinusIcon, SquareIcon, XIcon } from '@lucide/vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { cn } from 'cn'
 import { onMounted, onUnmounted, ref, watchEffect } from 'vue'
 
 import logo from '@/assets/logo.svg'
@@ -48,8 +49,7 @@ const controlClass =
       <SquareIcon v-else class="size-3!" />
     </button>
     <button
-      :class="controlClass"
-      class="hover:bg-destructive hover:text-white"
+      :class="cn(controlClass, 'hover:bg-[#c42b1c] hover:text-white')"
       aria-label="Close"
       @click="appWindow.close()"
     >

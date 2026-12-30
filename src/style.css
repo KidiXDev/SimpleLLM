@@ -157,7 +157,7 @@
     font-feature-settings: 'ss01';
   }
   #app {
-    @apply h-svh transform-gpu overflow-hidden rounded-xl border border-sidebar-border bg-sidebar;
+    @apply h-svh transform-gpu overflow-hidden rounded-[8px] border border-sidebar-border bg-sidebar;
   }
   html[data-maximized] #app {
     @apply rounded-none border-0;
