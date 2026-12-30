@@ -33,6 +33,7 @@ import MochiPet from '@/components/pet/MochiPet.vue'
 import PixelPet from '@/components/pet/PixelPet.vue'
 import Segmented from '@/components/Segmented.vue'
 import ArchivedChats from '@/components/settings/ArchivedChats.vue'
+import KeylessRows from '@/components/settings/KeylessRows.vue'
 import PluginsSection from '@/components/settings/PluginsSection.vue'
 import PromptsSection from '@/components/settings/PromptsSection.vue'
 import ProviderDialog from '@/components/settings/ProviderDialog.vue'
@@ -88,6 +89,7 @@ const MASCOTS: { value: Mascot; label: string }[] = [
 ]
 
 const SEARCH_PROVIDERS: { value: SearchProvider; label: string }[] = [
+  { value: 'keyless', label: 'Keyless' },
   { value: 'firecrawl', label: 'Firecrawl' },
   { value: 'searxng', label: 'SearXNG' },
 ]
@@ -296,7 +298,8 @@ const restore = () => runRestore().catch(reportError)
                     "
                   />
                 </div>
-                <SearxngRow v-if="settings.prefs.searchProvider === 'searxng'" />
+                <KeylessRows v-if="settings.prefs.searchProvider === 'keyless'" />
+                <SearxngRow v-else-if="settings.prefs.searchProvider === 'searxng'" />
                 <template v-else>
                   <label
                     class="flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:gap-4"

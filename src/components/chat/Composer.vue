@@ -379,7 +379,7 @@ function onKeydown(event: KeyboardEvent) {
             </InputGroupButton>
           </TooltipTrigger>
           <TooltipContent>{{
-            canSearch ? 'Web search' : 'Add a Firecrawl key in Settings'
+            canSearch ? 'Web search' : 'Set up web search in Settings'
           }}</TooltipContent>
         </Tooltip>
         <slot name="controls" />

@@ -6,7 +6,7 @@ Local-first desktop client for OpenAI-compatible LLM APIs. Tauri 2 + Vue 3 + sha
 - Workspaces: saved model setups with system prompt, parameters, web search and image support
 - Projects: chat folders with shared instructions and text files that every chat in them sees
 - Prompt library: saved prompts inserted by typing `/` in the message box
-- Web search via tool calling, through Firecrawl or a local SearXNG that the app installs in Docker
+- Web search via tool calling, through a keyless pool (Firecrawl, Exa, Parallel, Keenable), Firecrawl with a key, or a local SearXNG that the app installs in Docker
 - Roleplay with character cards: V1, V2, V3 (PNG, JSON, CHARX), lorebooks, personas
 - Private chats that are never written to disk
 - Context limit that drops the oldest messages to fit, and token usage per reply

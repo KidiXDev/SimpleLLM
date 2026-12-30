@@ -1,5 +1,7 @@
 import { fetch } from '@tauri-apps/plugin-http'
 
+import { expectOk } from './web'
+
 export interface SearchResult {
   url: string
   title: string
@@ -9,18 +11,21 @@ export interface SearchResult {
 
 export async function search(
   baseUrl: string,
-  apiKey: string,
+  apiKey: string | null,
   query: string,
   signal: AbortSignal,
   limit = 5,
 ): Promise<SearchResult[]> {
   const res = await fetch(`${baseUrl.replace(/\/+$/, '')}/v2/search`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(apiKey && { Authorization: `Bearer ${apiKey}` }),
+    },
     body: JSON.stringify({ query, limit, scrapeOptions: { formats: ['markdown'] } }),
     signal,
   })
-  if (!res.ok) throw new Error(`Firecrawl ${res.status}: ${await res.text()}`)
+  await expectOk('Firecrawl', res)
   const json = (await res.json()) as { data?: { web?: Partial<SearchResult>[] } }
   return (json.data?.web ?? []).map((r) => ({
     url: r.url ?? '',

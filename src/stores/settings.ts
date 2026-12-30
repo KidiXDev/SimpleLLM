@@ -79,7 +79,7 @@ export const useSettings = defineStore('settings', () => {
   const prefs = ref<Prefs>({ ...DEFAULT_PREFS })
   const hasFirecrawlKey = ref(false)
   const canSearch = computed(
-    () => prefs.value.searchProvider === 'searxng' || hasFirecrawlKey.value,
+    () => prefs.value.searchProvider !== 'firecrawl' || hasFirecrawlKey.value,
   )
 
   const providerById = (id: string | null) => providers.value.find((p) => p.id === id)
@@ -198,9 +198,10 @@ export const useSettings = defineStore('settings', () => {
   }
 
   async function webSearchConfig(): Promise<WebSearchConfig | null> {
-    if (prefs.value.searchProvider === 'searxng') return { provider: 'searxng' }
+    const provider = prefs.value.searchProvider
+    if (provider !== 'firecrawl') return { provider }
     const apiKey = await getSecret(FIRECRAWL_KEY)
-    return apiKey ? { provider: 'firecrawl', baseUrl: prefs.value.firecrawlUrl, apiKey } : null
+    return apiKey ? { provider, baseUrl: prefs.value.firecrawlUrl, apiKey } : null
   }
 
   async function savePersona(persona: Persona) {

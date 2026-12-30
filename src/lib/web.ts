@@ -2,6 +2,27 @@ import { fetch } from '@tauri-apps/plugin-http'
 
 const MAX_FETCH_BYTES = 5 * 1024 * 1024
 
+export class HttpError extends Error {
+  readonly status: number
+  readonly retryAfterMs: number | undefined
+
+  constructor(message: string, status: number, retryAfterMs?: number) {
+    super(message)
+    this.status = status
+    this.retryAfterMs = retryAfterMs
+  }
+}
+
+export async function expectOk(name: string, res: Response) {
+  if (res.ok) return
+  const seconds = Number(res.headers.get('Retry-After'))
+  throw new HttpError(
+    `${name} ${res.status}: ${await res.text()}`,
+    res.status,
+    seconds > 0 ? seconds * 1000 : undefined,
+  )
+}
+
 export async function fetchText(address: string, init: RequestInit) {
   const url = new URL(address)
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {

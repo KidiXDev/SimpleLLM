@@ -1,4 +1,5 @@
 import { search, type SearchResult } from './firecrawl'
+import { searchKeyless } from './keyless'
 import type { ToolDef } from './openai'
 import { searchSearxng } from './searxng'
 
@@ -21,12 +22,14 @@ export const webSearchTool: ToolDef = {
 
 export type WebSearchConfig =
   | { provider: 'firecrawl'; baseUrl: string; apiKey: string }
-  | { provider: 'searxng' }
+  | { provider: 'keyless' | 'searxng' }
 
-export const searchWeb = (config: WebSearchConfig, query: string, signal: AbortSignal) =>
-  config.provider === 'searxng'
-    ? searchSearxng(query, signal)
-    : search(config.baseUrl, config.apiKey, query, signal)
+export function searchWeb(config: WebSearchConfig, query: string, signal: AbortSignal) {
+  if (config.provider === 'firecrawl') {
+    return search(config.baseUrl, config.apiKey, query, signal)
+  }
+  return config.provider === 'keyless' ? searchKeyless(query, signal) : searchSearxng(query, signal)
+}
 
 export async function runTool(
   name: string,
