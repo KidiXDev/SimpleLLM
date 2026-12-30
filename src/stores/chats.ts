@@ -155,7 +155,12 @@ export const useChats = defineStore('chats', () => {
   const persisted = new Set<string>()
   const sessions = createSessions()
 
-  const sorted = computed(() => conversations.value.toSorted((a, b) => b.updatedAt - a.updatedAt))
+  /** A new chat has an empty list of messages. Saved ones stay, also when emptied by the user. */
+  const started = (c: Conversation) => messages.value[c.id]?.length !== 0 || persisted.has(c.id)
+  /** The chats to list, latest first. */
+  const sorted = computed(() =>
+    conversations.value.filter(started).toSorted((a, b) => b.updatedAt - a.updatedAt),
+  )
   const byId = (id: string) => conversations.value.find((c) => c.id === id)
   const isRunning = (id: string) => id in running.value
   const busy = computed(() => Object.keys(running.value).length > 0)

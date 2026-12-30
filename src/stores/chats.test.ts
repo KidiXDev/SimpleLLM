@@ -65,6 +65,18 @@ describe('chats store', () => {
     expect(execute).not.toHaveBeenCalled()
   })
 
+  it('lists a chat once it has a message, and keeps a saved one that was emptied', async () => {
+    const chats = useChats()
+    const c = chats.create()
+    const hidden = chats.create({ private: true })
+    expect(chats.sorted).toEqual([])
+    await chats.send(c, 'hi')
+    await chats.send(hidden, 'hi')
+    expect(chats.sorted.map((s) => s.id).toSorted()).toEqual([c.id, hidden.id].toSorted())
+    for (const m of chats.messages[c.id] ?? []) await chats.removeMessage(c, m.id)
+    expect(chats.sorted.map((s) => s.id)).toContain(c.id)
+  })
+
   it('persists normal chats on first message', async () => {
     const chats = useChats()
     const c = chats.create()
