@@ -1,11 +1,13 @@
 import { fetch } from '@tauri-apps/plugin-http'
+import { toast } from 'vue-sonner'
 
 import type { SearchResult } from './firecrawl'
-import { fetchText, htmlToText } from './web'
+import { expectOk, fetchText, htmlToText } from './web'
 
 export const SEARXNG_PORT = 18888
 export const SEARXNG_URL = `http://127.0.0.1:${SEARXNG_PORT}`
 const PAGE_TIMEOUT = 8000
+const NOT_RUNNING = 'SearXNG is not running. Open Docker, then start it in Settings.'
 
 interface SearxngResult {
   url: string
@@ -36,9 +38,10 @@ export async function searchSearxng(
   const params = new URLSearchParams({ q: query, format: 'json' })
   const res = await fetch(`${SEARXNG_URL}/search?${params}`, { signal }).catch((e: unknown) => {
     signal.throwIfAborted()
-    throw new Error('SearXNG is not running. Start it in Settings.', { cause: e })
+    toast.error(NOT_RUNNING, { id: 'searxng' })
+    throw new Error(NOT_RUNNING, { cause: e })
   })
-  if (!res.ok) throw new Error(`SearXNG ${res.status}: ${await res.text()}`)
+  await expectOk('SearXNG', res)
   const { results = [] } = (await res.json()) as { results?: SearxngResult[] }
   const found = await Promise.all(
     results.slice(0, limit).map(async ({ url, title, content }) => {

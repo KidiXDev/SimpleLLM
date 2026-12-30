@@ -1,7 +1,8 @@
 import { fetch } from '@tauri-apps/plugin-http'
 import { describe, expect, it, vi } from 'vite-plus/test'
+import { toast } from 'vue-sonner'
 
-import { installCommand, parseStatus } from '@/composables/useSearxng'
+import { installCommand, parseStatus, trackPull } from '@/composables/useSearxng'
 
 import { searchSearxng } from './searxng'
 
@@ -36,8 +37,10 @@ describe('SearXNG', () => {
 
   it('says when SearXNG is not running, and passes a cancelled search on', async () => {
     vi.mocked(fetch).mockRejectedValue(new Error('connection refused'))
+    const notify = vi.spyOn(toast, 'error')
     await expect(searchSearxng('a', new AbortController().signal)).rejects.toThrow('not running')
     await expect(searchSearxng('a', AbortSignal.abort())).rejects.toThrow('abort')
+    expect(notify).toHaveBeenCalledTimes(1)
   })
 
   it('listens on this computer only', () => {
@@ -48,5 +51,19 @@ describe('SearXNG', () => {
     expect(parseStatus('')).toBe('missing')
     expect(parseStatus('running\r\n')).toBe('running')
     expect(parseStatus('exited\n')).toBe('stopped')
+  })
+
+  it('adds up the layers of a download, then reports unpacking', () => {
+    const track = trackPull()
+    const layer = (id: string, text: string, current?: number, total?: number) =>
+      track(JSON.stringify({ id, parent_id: 'searxng', text, current, total }))
+    expect(track('not json').bytes).toBe(0)
+    expect(layer('a', 'Pulling fs layer').bytes).toBe(0)
+    layer('a', 'Downloading', 10, 40)
+    expect(layer('b', 'Downloading', 5, 60)).toEqual({ bytes: 15, unpacking: false })
+    expect(layer('a', 'Extracting', 1)).toEqual({ bytes: 45, unpacking: false })
+    expect(layer('b', 'Download complete')).toEqual({ bytes: 100, unpacking: true })
+    expect(layer('a', 'Pull complete')).toEqual({ bytes: 100, unpacking: true })
+    expect(layer('c', 'Downloading', 1, 9)).toEqual({ bytes: 101, unpacking: false })
   })
 })
