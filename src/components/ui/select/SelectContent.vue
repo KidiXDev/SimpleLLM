@@ -5,7 +5,7 @@ import type { SelectContentEmits, SelectContentProps } from 'reka-ui'
 import { SelectContent, SelectPortal, SelectViewport, useForwardPropsEmits } from 'reka-ui'
 import type { HTMLAttributes } from 'vue'
 
-import { SelectScrollDownButton, SelectScrollUpButton } from '.'
+import { SelectGroup, SelectScrollDownButton, SelectScrollUpButton } from '.'
 
 defineOptions({
   inheritAttrs: false,
@@ -14,8 +14,8 @@ defineOptions({
 const props = withDefaults(
   defineProps<SelectContentProps & { class?: HTMLAttributes['class'] }>(),
   {
-    position: 'item-aligned',
-    align: 'center',
+    position: 'popper',
+    align: 'start',
   },
 )
 const emits = defineEmits<SelectContentEmits>()
@@ -49,7 +49,9 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
           )
         "
       >
-        <slot />
+        <SelectGroup class="max-h-[10rem] overflow-y-auto">
+          <slot />
+        </SelectGroup>
       </SelectViewport>
       <SelectScrollDownButton />
     </SelectContent>
