@@ -58,6 +58,7 @@ mod tests {
         for (path, content) in [
             (".claude/skills/review/SKILL.md", "review"),
             (".agents/skills/deploy/SKILL.md", "deploy"),
+            (".claude/skills/deploy/SKILL.md", "other"),
             (".claude/skills/empty/README.md", "no skill"),
         ] {
             let file = root.join(path);
@@ -66,9 +67,9 @@ mod tests {
         }
         let found = find(&root);
         let names: Vec<_> = found.iter().map(|s| s.name.as_str()).collect();
-        assert_eq!(names, vec!["deploy", "review"]);
-        assert_eq!(found[1].content, "review");
-        assert!(found[1].folder.ends_with(".claude/skills/review"));
+        assert_eq!(names, vec!["deploy", "deploy", "review"]);
+        assert_eq!(found[0].content, "deploy");
+        assert!(found[2].folder.ends_with(".claude/skills/review"));
         assert!(find(&root.join("missing")).is_empty());
     }
 }
