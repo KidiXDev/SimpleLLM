@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { SettingSpec } from '@plugins/sdk'
+import { computedAsync, useWindowFocus } from '@vueuse/core'
 import { computed } from 'vue'
 
 import PageHeader from '@/components/PageHeader.vue'
@@ -15,13 +16,22 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { reportError } from '@/lib/notify'
 import { settingValue } from '@/plugins/host/manifest'
+import type { Skill } from '@/plugins/host/skills'
 import { usePlugins } from '@/stores/plugins'
 
 const props = defineProps<{ id: string }>()
 const plugins = usePlugins()
 const plugin = computed(() => plugins.byId(props.id))
 const settings = computed(() => plugin.value?.manifest.contributes.settings ?? [])
-const skills = computed(() => plugin.value?.skills ?? [])
+const focused = useWindowFocus()
+const skills = computedAsync<Skill[]>(
+  () => {
+    const [id] = [props.id, focused.value]
+    return plugin.value ? plugins.pluginSkills(id) : []
+  },
+  [],
+  { onError: reportError },
+)
 
 const isMultiline = (spec: SettingSpec) => spec.type === 'text' && !!spec.multiline
 const inputValue = (event: Event) => (event.target as HTMLInputElement | HTMLTextAreaElement).value

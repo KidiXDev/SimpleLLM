@@ -18,11 +18,12 @@ pub struct SkillFile {
     content: String,
 }
 
-fn find(root: &Path) -> Vec<SkillFile> {
-    let mut found: Vec<SkillFile> = SKILL_FOLDERS
-        .iter()
-        .filter_map(|folder| fs::read_dir(root.join(folder)).ok())
-        .flat_map(|entries| entries.flatten())
+/// The skills in a folder of skill folders.
+pub fn find(folder: &Path) -> Vec<SkillFile> {
+    let mut found: Vec<SkillFile> = fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
         .filter_map(|entry| {
             let folder = entry.path();
             let file = workspace::read(folder.to_str()?, "SKILL.md").ok()?;
@@ -37,13 +38,20 @@ fn find(root: &Path) -> Vec<SkillFile> {
     found
 }
 
+fn find_in_root(root: &Path) -> Vec<SkillFile> {
+    let folders = SKILL_FOLDERS.iter();
+    let mut found: Vec<SkillFile> = folders.flat_map(|f| find(&root.join(f))).collect();
+    found.sort_by(|a, b| a.name.cmp(&b.name));
+    found
+}
+
 /// Skills of each root in order, then those in the home folder if `home` is set.
 #[tauri::command]
 pub fn skill_files(app: AppHandle, roots: Vec<PathBuf>, home: bool) -> Vec<SkillFile> {
     roots
         .into_iter()
         .chain(app.path().home_dir().ok().filter(|_| home))
-        .flat_map(|root| find(&root))
+        .flat_map(|root| find_in_root(&root))
         .collect()
 }
 
@@ -65,11 +73,11 @@ mod tests {
             fs::create_dir_all(file.parent().unwrap()).unwrap();
             fs::write(file, content).unwrap();
         }
-        let found = find(&root);
+        let found = find_in_root(&root);
         let names: Vec<_> = found.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, vec!["deploy", "deploy", "review"]);
         assert_eq!(found[0].content, "deploy");
         assert!(found[2].folder.ends_with(".claude/skills/review"));
-        assert!(find(&root.join("missing")).is_empty());
+        assert!(find_in_root(&root.join("missing")).is_empty());
     }
 }

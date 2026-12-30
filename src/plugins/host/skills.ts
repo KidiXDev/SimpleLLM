@@ -10,7 +10,7 @@ export interface Skill extends SkillInfo {
   read(file: string): Promise<string>
 }
 
-interface SkillFile {
+export interface SkillFile {
   name: string
   folder: string
   content: string
@@ -57,6 +57,15 @@ export function createSkill(
   }
 }
 
+export const fromFile = (file: SkillFile) => createSkill(file.name, file.content, file.folder)
+
+/** Keeps the first skill with each name. */
+export function uniqueSkills(all: readonly Skill[]): Skill[] {
+  const skills = new Map<string, Skill>()
+  for (const skill of all) if (!skills.has(skill.name)) skills.set(skill.name, skill)
+  return [...skills.values()]
+}
+
 /**
  * Skills in the given folders, then those in the home folder, then those of plugins. The first one
  * with a name wins, so a user can replace a plugin's skill.
@@ -67,10 +76,5 @@ export async function loadSkills(
   contributed: readonly Skill[],
 ): Promise<Skill[]> {
   const files = await invoke<SkillFile[] | null>('skill_files', { roots, home })
-  const found = (files ?? []).map((f) => createSkill(f.name, f.content, f.folder))
-  const skills = new Map<string, Skill>()
-  for (const skill of [...found, ...contributed]) {
-    if (!skills.has(skill.name)) skills.set(skill.name, skill)
-  }
-  return [...skills.values()]
+  return uniqueSkills([...(files ?? []).map(fromFile), ...contributed])
 }

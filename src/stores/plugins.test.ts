@@ -4,7 +4,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { toast } from 'vue-sonner'
 
-import { select } from '@/lib/db'
+import { execute, select } from '@/lib/db'
+import { pluginData, pluginFiles } from '@/plugins/host/testData'
 import type * as WorkerModule from '@/plugins/host/worker'
 
 import { useChats } from './chats'
@@ -22,6 +23,8 @@ const files: Record<string, string> = {}
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(async (cmd: string, args: { root: string; path: string }) => {
     if (cmd === 'skill_files') return null
+    const data = pluginData(cmd, args)
+    if (data !== undefined) return data
     const content = files[`${args.root}/${args.path}`]
     if (cmd !== 'ws_read' || content === undefined) throw new Error('No such file')
     return { path: args.path, content, mtime: 1 }
@@ -72,6 +75,8 @@ describe('plugin registry', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     for (const key of Object.keys(files)) delete files[key]
+    pluginFiles.clear()
+    vi.mocked(execute).mockClear()
     vi.mocked(select).mockResolvedValue([])
   })
 
@@ -189,6 +194,52 @@ describe('plugin registry', () => {
       roots: ['/work'],
       home: false,
     })
+  })
+
+  it('keeps config in a file that can also be edited by hand', async () => {
+    const row = {
+      id: 'simplellm.agent',
+      enabled: 1,
+      settings_json: '{"maxSteps":7}',
+      granted_json: '["model","workspace:read","workspace:write","process:exec","web"]',
+    }
+    vi.mocked(select).mockImplementation(async (sql: string) =>
+      sql.includes('plugin_state') ? [row] : [],
+    )
+    const file = 'simplellm.agent/config.json'
+    const plugins = usePlugins()
+    await plugins.load()
+    expect(plugins.status('simplellm.agent')).toBe('on')
+    expect(plugins.setting('simplellm.agent', 'maxSteps')).toBe(7)
+    expect(JSON.parse(pluginFiles.get(file) ?? '')).toEqual({ maxSteps: 7 })
+    expect(vi.mocked(execute).mock.calls.map(([sql]) => sql)).toEqual([
+      "UPDATE plugin_state SET settings_json = '{}' WHERE id = $1",
+    ])
+
+    pluginFiles.set(file, '\uFEFF{"maxSteps": 9, "mine": 1}')
+    await Promise.all([
+      plugins.saveSetting('simplellm.agent', 'commandTimeout', 30),
+      plugins.setSkill('simplellm.agent', 'init', false),
+    ])
+    expect(JSON.parse(pluginFiles.get(file) ?? '')).toEqual({
+      maxSteps: 9,
+      mine: 1,
+      commandTimeout: 30,
+      'skill:init': false,
+    })
+    expect(plugins.setting('simplellm.agent', 'maxSteps')).toBe(9)
+  })
+
+  it('does not start a plugin whose config is broken, and leaves the file alone', async () => {
+    const file = 'simplellm.agent/config.json'
+    pluginFiles.set(file, '{"permission": "manual",}')
+    const plugins = usePlugins()
+    await expect(plugins.setEnabled('simplellm.agent', true, true)).rejects.toThrow(
+      `${file} is not valid JSON`,
+    )
+    expect(plugins.activeModes).toEqual([])
+    await expect(plugins.saveSetting('simplellm.agent', 'maxSteps', 5)).rejects.toThrow('not valid')
+    expect(pluginFiles.get(file)).toBe('{"permission": "manual",}')
   })
 
   it('starts chats with the permission set for the Agent, and in Manual for other plugins', async () => {

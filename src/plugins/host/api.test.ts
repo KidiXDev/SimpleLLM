@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { setSetting } from '@/lib/db'
+import { execute, getSetting } from '@/lib/db'
 import { pickFolder } from '@/lib/files'
 import { completeChat, streamChat } from '@/lib/openai'
 import { useChats } from '@/stores/chats'
@@ -12,6 +12,7 @@ import { useSettings } from '@/stores/settings'
 
 import { createApi } from './api'
 import { API_PERMISSIONS, type ApiMethod } from './methods'
+import { pluginData, pluginFiles } from './testData'
 
 vi.mock('@/lib/db', () => ({
   execute: vi.fn(async () => {}),
@@ -29,10 +30,10 @@ vi.mock('@/lib/openai', () => ({
   completeChat: vi.fn(async () => 'Completed'),
 }))
 vi.mock('@tauri-apps/api/core', () => ({
-  invoke: vi.fn(async (cmd: string) => {
+  invoke: vi.fn(async (cmd: string, args: object) => {
     if (cmd === 'ws_read') return { path: 'a.txt', content: 'one', mtime: 7 }
     if (cmd === 'proc_run') return { code: 0, timedOut: false }
-    return null
+    return pluginData(cmd, args) ?? null
   }),
   Channel: vi.fn(),
 }))
@@ -193,14 +194,25 @@ describe('plugin API', () => {
     expect(projects.projects).toEqual([])
   })
 
-  it("keeps each plugin's storage under its own key", async () => {
+  it("keeps each plugin's storage in its own file", async () => {
     const { call } = pluginApi()
     await Promise.all([call('storage.set', 'a', { n: 1 }), call('storage.set', 'b', 2)])
     await expect(call('storage.get', 'a')).resolves.toEqual({ n: 1 })
     await call('storage.remove', 'a')
     await expect(call('storage.keys')).resolves.toEqual(['b'])
-    expect(setSetting).toHaveBeenLastCalledWith('plugin:test.api', { b: 2 })
+    expect(JSON.parse(pluginFiles.get('test.api/storage.json') ?? '')).toEqual({ b: 2 })
     await expect(call('storage.set', 'big', 'x'.repeat(5_000_001))).rejects.toThrow('full')
     await expect(call('storage.get', 'big')).resolves.toBeNull()
+  })
+
+  it('moves storage that is still in the database to the file', async () => {
+    pluginFiles.set('test.api/storage.json', '{"a":1}')
+    vi.mocked(getSetting).mockResolvedValueOnce({ a: 2 })
+    const { call } = pluginApi()
+    await expect(call('storage.get', 'a')).resolves.toBe(2)
+    expect(JSON.parse(pluginFiles.get('test.api/storage.json') ?? '')).toEqual({ a: 2 })
+    expect(execute).toHaveBeenLastCalledWith('DELETE FROM settings WHERE key = $1', [
+      'plugin:test.api',
+    ])
   })
 })

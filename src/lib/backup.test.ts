@@ -1,9 +1,14 @@
-import { strToU8, zipSync } from 'fflate'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { describe, expect, it, vi } from 'vite-plus/test'
+
+import { pluginData, pluginFiles } from '@/plugins/host/testData'
 
 import { createBackup, restoreBackup } from './backup'
 import { execute, select } from './db'
 
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: vi.fn(async (cmd: string, args: object) => pluginData(cmd, args)),
+}))
 vi.mock('./db', () => ({
   execute: vi.fn(async () => {}),
   select: vi.fn(async (sql: string) => {
@@ -49,5 +54,22 @@ describe('backup', () => {
     await expect(restoreBackup(zipSync({ 'a.txt': strToU8('hi') }))).rejects.toThrow(
       'Not a SimpleLLM backup',
     )
+  })
+
+  it('includes plugin chats and storage, which are in files', async () => {
+    pluginFiles.set('p/sessions/c1.jsonl', '{"id":"m1"}\n{"id":"m2"}\n')
+    pluginFiles.set('p/sessions/gone.jsonl', '{"id":"m3"}\n')
+    pluginFiles.set('p/storage.json', '{"a":1}')
+    vi.mocked(select).mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM conversations')) return [{ id: 'c1' }]
+      return sql.includes('FROM plugin_state') ? [{ id: 'p' }] : []
+    })
+    const file = unzipSync(await createBackup())['simplellm-backup.json'] ?? new Uint8Array()
+    const { tables } = JSON.parse(strFromU8(file)) as { tables: Record<string, unknown> }
+    expect(tables['messages']).toEqual([
+      { id: 'm1', conversation_id: 'c1', idx: 0, data_json: '{"id":"m1"}' },
+      { id: 'm2', conversation_id: 'c1', idx: 1, data_json: '{"id":"m2"}' },
+    ])
+    expect(tables['settings']).toEqual([{ key: 'plugin:p', value_json: '{"a":1}' }])
   })
 })

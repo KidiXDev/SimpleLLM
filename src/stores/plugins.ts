@@ -6,17 +6,34 @@ import type {
   SettingValue,
   ViewSpec,
 } from '@plugins/sdk'
+import { invoke } from '@tauri-apps/api/core'
+import { useWindowFocus } from '@vueuse/core'
 import { defineStore } from 'pinia'
-import { computed, markRaw, ref } from 'vue'
+import { computed, markRaw, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 
 import { execute, select } from '@/lib/db'
-import { errorText } from '@/lib/notify'
+import { errorText, reportError } from '@/lib/notify'
 import { newId, type Conversation, type Permission } from '@/lib/types'
-import { chatSnapshot, createApi, storageKey } from '@/plugins/host/api'
+import { chatSnapshot, createApi } from '@/plugins/host/api'
+import {
+  configFile,
+  deleteData,
+  readJson,
+  storageFile,
+  storageKey,
+  updateJson,
+} from '@/plugins/host/data'
 import { compatible, parseManifest, settingValue } from '@/plugins/host/manifest'
 import type { HostPlugin } from '@/plugins/host/methods'
-import { createSkill, loadSkills, type Skill } from '@/plugins/host/skills'
+import {
+  createSkill,
+  fromFile,
+  loadSkills,
+  uniqueSkills,
+  type Skill,
+  type SkillFile,
+} from '@/plugins/host/skills'
 import { HOST_TOOLS, listFiles, readText, type HostToolSpec } from '@/plugins/host/tools'
 import { workerPlugin } from '@/plugins/host/worker'
 
@@ -109,7 +126,9 @@ export const usePlugins = defineStore('plugins', () => {
   const granted = ref<Record<string, PluginPermission[]>>({})
   const active = ref<Record<string, boolean>>({})
   const failures = ref<Record<string, string>>({})
-  const config = ref<Record<string, Record<string, SettingValue>>>({})
+  const config = ref<Record<string, Record<string, unknown>>>({})
+  /** Config from before it had a file, until it is moved out of the database. */
+  const oldConfig = new Map<string, Record<string, unknown>>()
   const modes = ref<Record<string, Registered<ModeSpec>>>({})
   const tools = ref<Record<string, Registered<HostToolSpec>>>(
     Object.fromEntries(HOST_TOOLS.map((t) => [t.name, markRaw({ pluginId: HOST, spec: t })])),
@@ -207,13 +226,34 @@ export const usePlugins = defineStore('plugins', () => {
     delete active.value[pluginId]
   }
 
-  /** Starts a plugin that is enabled, compatible and approved; a failure is shown in Settings. */
+  async function loadConfig(id: string) {
+    const file = configFile(id)
+    const old = oldConfig.get(id)
+    if (old) {
+      await updateJson(file, (values) => ({ ...values, ...old }))
+      await execute("UPDATE plugin_state SET settings_json = '{}' WHERE id = $1", [id])
+      oldConfig.delete(id)
+    }
+    config.value[id] = await readJson(file)
+  }
+
+  watch(useWindowFocus(), async (focused) => {
+    if (!focused) return
+    for (const id of Object.keys(config.value)) await loadConfig(id).catch(reportError)
+  })
+
+  /**
+   * Starts a plugin that is enabled, compatible and approved. A failure is shown in Settings, also
+   * for a config that can't be read: the defaults could allow more than the user chose.
+   */
   async function start(plugin: HostPlugin) {
     const id = plugin.manifest.id
-    if (!enabled.value[id] || !compatible(plugin.manifest) || missing(id).length) return
     try {
+      await loadConfig(id)
+      if (!enabled.value[id] || !compatible(plugin.manifest) || missing(id).length) return
       await activate(plugin)
     } catch (e) {
+      failures.value[id] = errorText(e)
       console.error(`Plugin ${id} failed to start`, e)
     }
   }
@@ -230,7 +270,8 @@ export const usePlugins = defineStore('plugins', () => {
     const rows = await select<StateRow>('SELECT * FROM plugin_state')
     for (const r of rows) {
       enabled.value[r.id] = r.enabled === 1
-      config.value[r.id] = JSON.parse(r.settings_json) as Record<string, SettingValue>
+      const old = JSON.parse(r.settings_json) as Record<string, unknown>
+      if (Object.keys(old).length) oldConfig.set(r.id, old)
       granted.value[r.id] = JSON.parse(r.granted_json) as PluginPermission[]
     }
     const folders = await select<{ path: string }>(
@@ -248,15 +289,10 @@ export const usePlugins = defineStore('plugins', () => {
 
   async function saveState(id: string) {
     await execute(
-      `INSERT INTO plugin_state (id, enabled, settings_json, granted_json) VALUES ($1, $2, $3, $4)
+      `INSERT INTO plugin_state (id, enabled, granted_json) VALUES ($1, $2, $3)
        ON CONFLICT(id) DO UPDATE SET enabled = excluded.enabled,
-         settings_json = excluded.settings_json, granted_json = excluded.granted_json`,
-      [
-        id,
-        enabled.value[id] ? 1 : 0,
-        JSON.stringify(config.value[id] ?? {}),
-        JSON.stringify(granted.value[id] ?? []),
-      ],
+         granted_json = excluded.granted_json`,
+      [id, enabled.value[id] ? 1 : 0, JSON.stringify(granted.value[id] ?? [])],
     )
   }
 
@@ -276,6 +312,7 @@ export const usePlugins = defineStore('plugins', () => {
     }
     if (approve) granted.value[id] = [...plugin.manifest.permissions]
     if (missing(id).length) throw new Error(`Approve access for ${plugin.manifest.name} first`)
+    await loadConfig(id)
     enabled.value[id] = true
     await saveState(id)
     if (!active.value[id]) await activate(plugin)
@@ -314,6 +351,8 @@ export const usePlugins = defineStore('plugins', () => {
       delete config.value[id]
       await execute('DELETE FROM plugin_state WHERE id = $1', [id])
       await execute('DELETE FROM settings WHERE key = $1', [storageKey(id)])
+      await deleteData(configFile(id))
+      await deleteData(storageFile(id))
     }
     broken.value = broken.value.filter((b) => b.path !== path)
     await execute('DELETE FROM local_plugins WHERE path = $1', [path])
@@ -325,20 +364,26 @@ export const usePlugins = defineStore('plugins', () => {
   }
 
   async function saveSetting(id: string, key: string, value: SettingValue) {
-    config.value[id] = { ...config.value[id], [key]: value }
-    await saveState(id)
+    config.value[id] = await updateJson(configFile(id), (values) => ({ ...values, [key]: value }))
   }
 
   const skillOn = (id: string, name: string) => config.value[id]?.[skillKey(name)] !== false
   const setSkill = (id: string, name: string, on: boolean) => saveSetting(id, skillKey(name), on)
 
+  /** The skills in the plugin's data folder, then those it brings itself. */
+  async function pluginSkills(id: string): Promise<Skill[]> {
+    const added = (await invoke<SkillFile[] | null>('plugin_skills', { id })) ?? []
+    return uniqueSkills([...added.map(fromFile), ...(byId(id)?.skills ?? [])])
+  }
+
   /** Skills a chat in this mode can use when it works in the given folders. */
-  function skillsFor(mode: string, roots: readonly string[]): Promise<Skill[]> {
+  async function skillsFor(mode: string, roots: readonly string[]): Promise<Skill[]> {
     const owner = modePlugin(mode)?.manifest.id ?? ''
-    const contributed = plugins.value.flatMap(({ manifest: { id }, skills = [] }) =>
-      active.value[id] ? skills.filter((s) => skillOn(id, s.name)) : [],
+    const running = plugins.value.map((p) => p.manifest.id).filter((id) => active.value[id])
+    const contributed = await Promise.all(
+      running.map(async (id) => (await pluginSkills(id)).filter((s) => skillOn(id, s.name))),
     )
-    return loadSkills(roots, setting(owner, 'homeSkills') !== false, contributed)
+    return loadSkills(roots, setting(owner, 'homeSkills') !== false, contributed.flat())
   }
 
   /** The mode's own setting for new chats. A plugin from outside the app always starts in Manual. */
@@ -460,6 +505,7 @@ export const usePlugins = defineStore('plugins', () => {
     saveSetting,
     skillOn,
     setSkill,
+    pluginSkills,
     skillsFor,
     defaultPermission,
     menuCommands,

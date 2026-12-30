@@ -9,7 +9,7 @@ import type {
 import { toast } from 'vue-sonner'
 
 import { normalizeCard } from '@/lib/cards/card'
-import { getSetting, setSetting } from '@/lib/db'
+import { execute, getSetting } from '@/lib/db'
 import { pickFolder } from '@/lib/files'
 import { search } from '@/lib/firecrawl'
 import { completeChat } from '@/lib/openai'
@@ -26,6 +26,7 @@ import { useChats } from '@/stores/chats'
 import { useProjects } from '@/stores/projects'
 import { useSettings } from '@/stores/settings'
 
+import { readJson, storageFile, storageKey, updateJson } from './data'
 import { isRecord, PERMISSION_LABELS } from './manifest'
 import { API_PERMISSIONS, type ApiCall, type ApiFunction, type ApiMethod } from './methods'
 import {
@@ -57,8 +58,6 @@ type Handler<F> = F extends (...args: never[]) => Promise<infer R>
   : never
 
 type Handlers = { [M in ApiMethod]: Handler<ApiFunction<M>> }
-
-export const storageKey = (pluginId: string) => `plugin:${pluginId}`
 
 function text(value: unknown, name: string): string {
   if (typeof value !== 'string') throw new Error(`${name} must be text`)
@@ -207,13 +206,21 @@ function info(c: Conversation): ChatInfo {
   }
 }
 
-function createStorage(key: string) {
+/** Storage from before it had a file, or from a restored backup, is still in the database. */
+async function loadStorage(pluginId: string) {
+  const file = storageFile(pluginId)
+  const key = storageKey(pluginId)
+  const old = await getSetting<Record<string, unknown> | null>(key, null)
+  if (!old) return readJson(file)
+  await updateJson(file, () => old)
+  await execute('DELETE FROM settings WHERE key = $1', [key])
+  return old
+}
+
+function createStorage(pluginId: string) {
   let loaded: Promise<Map<string, unknown>> | undefined
-  let saving = Promise.resolve()
   const data = () =>
-    (loaded ??= getSetting<Record<string, unknown>>(key, {}).then(
-      (values) => new Map(Object.entries(values)),
-    ))
+    (loaded ??= loadStorage(pluginId).then((values) => new Map(Object.entries(values))))
 
   async function change(edit: (next: Map<string, unknown>) => void) {
     const current = await data()
@@ -222,8 +229,7 @@ function createStorage(key: string) {
     const values = Object.fromEntries(next)
     if (JSON.stringify(values).length > MAX_STORAGE_CHARS) throw new Error('Plugin storage is full')
     edit(current)
-    saving = saving.catch(() => {}).then(() => setSetting(key, values))
-    await saving
+    await updateJson(storageFile(pluginId), () => values)
   }
   return { data, change }
 }
@@ -233,7 +239,7 @@ export function createApi(manifest: PluginManifest, host: ApiHost): ApiCall {
   const chats = useChats()
   const settings = useSettings()
   const library = useLibrary()
-  const storage = createStorage(storageKey(manifest.id))
+  const storage = createStorage(manifest.id)
   const picked = new Set<string>()
 
   function requirePermission(action: string, needed: PluginPermission) {

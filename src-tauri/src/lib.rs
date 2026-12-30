@@ -1,3 +1,4 @@
+mod plugin_data;
 mod process;
 mod skills;
 mod snapshot;
@@ -138,6 +139,12 @@ pub fn run() {
             process::proc_run,
             process::proc_kill,
             skills::skill_files,
+            plugin_data::plugin_data_read,
+            plugin_data::plugin_data_write,
+            plugin_data::plugin_data_delete,
+            plugin_data::plugin_skills,
+            plugin_data::session_list,
+            plugin_data::session_search,
             snapshot::snapshot_track,
             snapshot::snapshot_changes,
             snapshot::snapshot_revert,

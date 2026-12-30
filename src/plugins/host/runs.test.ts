@@ -18,6 +18,7 @@ import { useProjects } from '@/stores/projects'
 import { useSettings } from '@/stores/settings'
 
 import { parseManifest } from './manifest'
+import { pluginData } from './testData'
 import type * as WorkerModule from './worker'
 import { workerPlugin } from './worker'
 
@@ -73,7 +74,7 @@ vi.mock('@tauri-apps/api/core', () => ({
       case 'snapshot_changes':
         return ['src/a.ts']
       default:
-        return null
+        return pluginData(cmd, args) ?? null
     }
   }),
   Channel: vi.fn(),
