@@ -197,7 +197,6 @@ const plugin = {
     context.commands.register({
       id: 'new-chat',
       label: 'New agent chat',
-      menus: ['palette', 'composer'],
       run: (command) => command.newChat('agent'),
     })
     context.tools.register({

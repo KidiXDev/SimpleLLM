@@ -8,7 +8,9 @@ import type { Params } from '@/lib/types'
 const params = defineModel<Params>({ required: true })
 const id = useId()
 
-const FIELDS: { key: keyof Params; label: string; step: number; min: number; max?: number }[] = [
+type NumberParam = Exclude<keyof Params, 'reasoning_effort'>
+
+const FIELDS: { key: NumberParam; label: string; step: number; min: number; max?: number }[] = [
   { key: 'temperature', label: 'Temperature', step: 0.05, min: 0, max: 2 },
   { key: 'top_p', label: 'Top P', step: 0.05, min: 0, max: 1 },
   { key: 'max_tokens', label: 'Max tokens', step: 1, min: 1 },
@@ -16,7 +18,7 @@ const FIELDS: { key: keyof Params; label: string; step: number; min: number; max
   { key: 'presence_penalty', label: 'Presence penalty', step: 0.1, min: -2, max: 2 },
 ]
 
-function setParam(key: keyof Params, raw: string) {
+function setParam(key: NumberParam, raw: string) {
   const next = { ...params.value }
   const value = Number(raw)
   if (raw === '' || Number.isNaN(value)) delete next[key]

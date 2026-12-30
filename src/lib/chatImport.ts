@@ -1,4 +1,5 @@
 import {
+  EFFORTS,
   newId,
   type Attachment,
   type Message,
@@ -39,6 +40,8 @@ function parseParams(v: unknown): Params {
     const value = v[key]
     if (typeof value === 'number' && Number.isFinite(value)) params[key] = value
   }
+  const effort = EFFORTS.find((e) => e === v['reasoning_effort'])
+  if (effort) params.reasoning_effort = effort
   return params
 }
 

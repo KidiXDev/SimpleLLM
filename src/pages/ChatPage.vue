@@ -1,6 +1,13 @@
 <script setup lang="ts">
-import { DownloadIcon, EllipsisIcon, FolderIcon, GhostIcon } from '@lucide/vue'
-import { computed, ref, watch } from 'vue'
+import {
+  BrainIcon,
+  DownloadIcon,
+  EllipsisIcon,
+  FolderIcon,
+  GhostIcon,
+  ShieldCheckIcon,
+} from '@lucide/vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
@@ -8,10 +15,10 @@ import EnvironmentPicker from '@/components/agent/EnvironmentPicker.vue'
 import ChatMessage from '@/components/chat/ChatMessage.vue'
 import ChatSettings from '@/components/chat/ChatSettings.vue'
 import Composer, { type MentionSource, type SlashCommand } from '@/components/chat/Composer.vue'
+import ComposerSelect from '@/components/chat/ComposerSelect.vue'
 import ModelPicker from '@/components/chat/ModelPicker.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import Mascot from '@/components/pet/Mascot.vue'
-import Segmented from '@/components/Segmented.vue'
 import PluginAccessDialog from '@/components/settings/PluginAccessDialog.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -41,7 +48,15 @@ import { useSkills } from '@/composables/useSkills'
 import { exportConversation } from '@/lib/exports'
 import { pickFolder } from '@/lib/files'
 import { reportError } from '@/lib/notify'
-import type { Attachment, Conversation, Message, Permission } from '@/lib/types'
+import {
+  activeVariant,
+  EFFORTS,
+  providerModelIds,
+  type Attachment,
+  type Conversation,
+  type Message,
+  type Permission,
+} from '@/lib/types'
 import { createWorkspace } from '@/plugins/host/folders'
 import { findPaths, readImage } from '@/plugins/host/tools'
 import { useCharacters } from '@/stores/characters'
@@ -58,6 +73,12 @@ const PERMISSIONS = [
   { value: 'plan', label: 'Plan' },
 ] as const satisfies readonly { value: Permission; label: string }[]
 
+const DEFAULT_EFFORT = 'default'
+const EFFORT_OPTIONS = [DEFAULT_EFFORT, ...EFFORTS].map((value) => ({
+  value,
+  label: value === 'xhigh' ? 'Extra high' : value.charAt(0).toUpperCase() + value.slice(1),
+}))
+
 const router = useRouter()
 const chats = useChats()
 const settings = useSettings()
@@ -70,7 +91,6 @@ const plugins = usePlugins()
 
 const conversation = computed(() => (props.id ? chats.byId(props.id) : undefined))
 const messages = computed<Message[]>(() => (props.id ? chats.messages[props.id] : undefined) ?? [])
-const draftWebSearch = ref(false)
 
 watch(
   () => props.id,
@@ -87,10 +107,23 @@ const canAttachImages = computed(
   () => settings.workspaceById(conversation.value?.workspaceId ?? null)?.vision ?? true,
 )
 
+async function show(id: string) {
+  await router.push(`/c/${id}`)
+  await nextTick()
+}
+
+/** The open chat. The start page has none, so its first change or message creates one. */
+async function openChat(): Promise<Conversation> {
+  if (conversation.value) return conversation.value
+  const { id } = chats.create()
+  const created = chats.byId(id)
+  if (!created) throw new Error('Could not create a chat')
+  await show(id)
+  return created
+}
+
 async function setWorkspace(id: unknown) {
-  if (typeof id !== 'string') return
-  if (conversation.value) return chats.applyWorkspace(conversation.value, id)
-  await router.push(`/c/${chats.create({ workspaceId: id }).id}`)
+  if (typeof id === 'string') await chats.applyWorkspace(await openChat(), id)
 }
 
 const character = computed(() => characters.byId(conversation.value?.characterId ?? null))
@@ -127,10 +160,43 @@ const skills = useSkills(
   () => folders.value,
 )
 
+/** Commands for a chat that has messages. */
+const chatCommands = computed<SlashCommand[]>(() => {
+  const c = conversation.value
+  if (!c || !messages.value.length) return []
+  return [
+    { name: 'copy', detail: 'Copy the last reply', run: copyReply },
+    {
+      name: 'rename',
+      detail: 'Rename the chat',
+      input: true,
+      run: async (title) => {
+        if (!title.trim()) throw new Error('/rename needs a title')
+        await chats.update(c, { title: title.trim() })
+      },
+    },
+    ...(c.private
+      ? []
+      : [{ name: 'export', detail: 'Save the chat to a file', run: () => exportConversation(c) }]),
+  ]
+})
+
 const commands = computed<SlashCommand[]>(() => {
   const id = modePlugin.value?.id
   return [
     ...skills.value.map((s) => ({ name: s.name, detail: s.description, text: `/${s.name} ` })),
+    {
+      name: 'model',
+      detail: 'Change the model',
+      options: settings.providers.flatMap((p) =>
+        providerModelIds(p).map((m) => ({ name: m, detail: p.name, run: () => setModel(p.id, m) })),
+      ),
+    },
+    {
+      name: 'effort',
+      detail: 'Change the reasoning effort',
+      options: EFFORT_OPTIONS.map(({ value }) => ({ name: value, run: () => setEffort(value) })),
+    },
     ...(isAgent.value
       ? PERMISSIONS.map(({ value, label }) => ({
           name: value,
@@ -147,6 +213,17 @@ const commands = computed<SlashCommand[]>(() => {
           },
         ]
       : []),
+    { name: 'new', detail: 'Start a new chat', run: newChat },
+    ...(settings.hasFirecrawlKey
+      ? [
+          {
+            name: 'search',
+            detail: `Turn web search ${conversation.value?.webSearch ? 'off' : 'on'}`,
+            run: () => setWebSearch(!conversation.value?.webSearch),
+          },
+        ]
+      : []),
+    ...chatCommands.value,
     ...plugins.menuCommands('composer').map((c) => ({
       name: c.id,
       detail: c.label,
@@ -171,6 +248,31 @@ async function addFolder(c: Conversation): Promise<boolean> {
   return !!path
 }
 
+async function newChat() {
+  const c = conversation.value
+  const next = chats.create({
+    mode: modeId.value,
+    projectId: c?.projectId ?? null,
+    private: c?.private ?? false,
+    ...(c?.characterId ? { characterId: c.characterId } : {}),
+  })
+  if (next.agent && c?.agent) next.agent.root = c.agent.root
+  await show(next.id)
+}
+
+async function copyReply() {
+  const reply = messages.value.findLast((m) => m.role === 'assistant')
+  await navigator.clipboard.writeText(reply ? activeVariant(reply).content : '')
+  toast.success('Copied')
+}
+
+async function setEffort(value: string) {
+  const c = await openChat()
+  const { reasoning_effort: _, ...params } = c.params
+  const effort = EFFORTS.find((e) => e === value)
+  await chats.update(c, { params: effort ? { ...params, reasoning_effort: effort } : params })
+}
+
 async function setPermission(permission: Permission) {
   const c = conversation.value
   if (!c?.agent) return
@@ -181,13 +283,8 @@ async function setPermission(permission: Permission) {
 }
 
 async function send(text: string, attachments: Attachment[]) {
-  let c: Conversation | undefined = conversation.value
-  if (!c) {
-    c = chats.create()
-    c.webSearch = draftWebSearch.value
-    await router.push(`/c/${c.id}`)
-  }
   try {
+    const c = await openChat()
     if (folders.value?.length === 0 && !(await addFolder(c))) return
     if (!c.model && pickerModel.value) {
       await chats.update(c, { providerId: pickerProvider.value, model: pickerModel.value })
@@ -204,9 +301,8 @@ function setModel(providerId: string, model: string) {
   else settings.savePrefs({ defaultProviderId: providerId, defaultModel: model }).catch(reportError)
 }
 
-function setWebSearch(value: boolean) {
-  if (conversation.value) chats.update(conversation.value, { webSearch: value }).catch(reportError)
-  else draftWebSearch.value = value
+async function setWebSearch(webSearch: boolean) {
+  await chats.update(await openChat(), { webSearch })
 }
 
 const pickerProvider = computed(
@@ -360,7 +456,7 @@ const pickerModel = computed(() => {
         :private="conversation?.private"
         :commands="commands"
         :files="mentions"
-        :web-search="conversation?.webSearch ?? draftWebSearch"
+        :web-search="conversation?.webSearch ?? false"
         :placeholder="
           mode?.folder
             ? 'Describe a task'
@@ -368,22 +464,31 @@ const pickerModel = computed(() => {
               ? `Message ${character.card.data.name}`
               : undefined
         "
-        @update:web-search="setWebSearch"
+        @update:web-search="setWebSearch($event).catch(reportError)"
         @send="(text, files) => void send(text, files)"
         @stop="props.id && chats.stop(props.id)"
       >
-        <template v-if="conversation?.agent" #controls>
+        <template #controls>
           <EnvironmentPicker
-            v-if="mode?.folder"
+            v-if="conversation?.agent && mode?.folder"
             :conversation="conversation"
             :disabled="running"
             @add-folder="addFolder(conversation).catch(reportError)"
           />
-          <Segmented
+          <ComposerSelect
+            v-if="conversation?.agent"
             :model-value="conversation.agent.permission"
             :options="PERMISSIONS"
             label="Permission"
+            :icon="ShieldCheckIcon"
             @update:model-value="setPermission($event).catch(reportError)"
+          />
+          <ComposerSelect
+            :model-value="conversation?.params.reasoning_effort ?? DEFAULT_EFFORT"
+            :options="EFFORT_OPTIONS"
+            label="Reasoning effort"
+            :icon="BrainIcon"
+            @update:model-value="setEffort($event).catch(reportError)"
           />
         </template>
       </Composer>

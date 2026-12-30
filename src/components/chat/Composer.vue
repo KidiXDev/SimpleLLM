@@ -23,8 +23,14 @@ export interface SlashCommand {
   name: string
   detail: string
   text?: string
-  run?: () => unknown
+  run?: (input: string) => unknown
+  /** Takes the rest of the message as its input, as in `/rename Trip`. */
+  input?: boolean
+  /** What the user chooses from, as in `/effort high`. */
+  options?: { name: string; detail?: string; run: () => unknown }[]
 }
+
+const MAX_OPTIONS = 50
 
 export interface MentionSource {
   find(query: string): Promise<string[]>
@@ -38,7 +44,7 @@ const props = withDefaults(
     canAttachImages?: boolean
     placeholder?: string
     private?: boolean
-    /** Entries of the `/` menu besides the user's prompts: they insert `text` or run at once. */
+    /** Entries of the `/` menu besides the user's prompts: they insert `text` or run. */
     commands?: SlashCommand[]
     /** Lets the user mention files with `@`. */
     files?: MentionSource | null
@@ -86,17 +92,34 @@ function onPaste(event: ClipboardEvent) {
   void addFiles(files)
 }
 
-const slashQuery = computed(() => /^\/(\S*)$/.exec(text.value)?.[1]?.toLowerCase())
+/** Entries whose name contains the query: the same name first, then those that start with it. */
+function search<T extends { name: string }>(entries: readonly T[], query: string): T[] {
+  const q = query.toLowerCase()
+  const rank = ({ name }: T) => {
+    const at = name.toLowerCase().indexOf(q)
+    return at === 0 ? Number(name.length > q.length) : 2
+  }
+  return entries
+    .filter((e) => e.name.toLowerCase().includes(q))
+    .toSorted((a, b) => rank(a) - rank(b))
+}
+
 const slashItems = computed<MenuItem[]>(() => {
-  const q = slashQuery.value
-  if (q === undefined) return []
-  return [
-    ...props.commands,
-    ...settings.prompts.map((p) => ({ name: p.command, detail: p.content, text: p.content })),
-  ]
-    .filter((c) => c.name.toLowerCase().includes(q))
-    .toSorted((a, b) => Number(!a.name.startsWith(q)) - Number(!b.name.startsWith(q)))
-    .map((c) => ({ label: `/${c.name}`, detail: c.detail, pick: () => pickCommand(c) }))
+  const [, name, space, value = ''] = /^\/(\S*)(\s+)?(.*)$/.exec(text.value) ?? []
+  if (name === undefined) return []
+  if (space) {
+    const options = props.commands.find((c) => c.name === name)?.options ?? []
+    return search(options, value)
+      .slice(0, MAX_OPTIONS)
+      .map((o) => ({ label: o.name, detail: o.detail, pick: () => runAndClear(o.run) }))
+  }
+  return search(
+    [
+      ...props.commands,
+      ...settings.prompts.map((p) => ({ name: p.command, detail: p.content, text: p.content })),
+    ],
+    name,
+  ).map((c) => ({ label: `/${c.name}`, detail: c.detail, pick: () => pickCommand(c) }))
 })
 
 const caret = ref(0)
@@ -122,7 +145,7 @@ const mentionItems = computed<MenuItem[]>(() =>
 
 interface MenuItem {
   label: string
-  detail?: string
+  detail?: string | undefined
   pick: () => unknown
 }
 const matches = computed(() => (slashItems.value.length ? slashItems.value : mentionItems.value))
@@ -161,10 +184,15 @@ function alignOverlay() {
 watch([parts, colored], alignOverlay, { flush: 'post' })
 useResizeObserver(() => textarea.value?.$el, alignOverlay)
 
-async function pickCommand(command: SlashCommand) {
-  if (command.text !== undefined) return insert(command.text)
+async function runAndClear(run: (() => unknown) | undefined) {
   text.value = ''
-  await command.run?.()
+  await run?.()
+}
+
+function pickCommand({ name, text: content, input, options, run }: SlashCommand) {
+  if (content !== undefined) return insert(content)
+  if (input || options) return insert(`/${name} `)
+  return runAndClear(() => run?.(''))
 }
 
 async function pickPath(path: string) {
@@ -224,16 +252,24 @@ function onMenuKey(event: KeyboardEvent): boolean {
 /** Runs a command written before the message, as in `/plan add tests`, and returns the rest. */
 async function runLeading(value: string): Promise<string> {
   const [, name, rest = ''] = /^\/(\S+)(?:\s+([\s\S]+))?$/.exec(value) ?? []
-  const command = props.commands.find((c) => c.run && c.name === name)
+  const command = props.commands.find((c) => c.text === undefined && c.name === name)
   if (!command) return value
-  await command.run?.()
-  return rest
+  if (command.options) {
+    const [, choice = '', message = ''] = /^(\S*)\s*([\s\S]*)$/.exec(rest) ?? []
+    const option = command.options.find((o) => o.name === choice)
+    if (!option) throw new Error(choice ? `Unknown ${name}: ${choice}` : `/${name} needs a value`)
+    await option.run()
+    return message
+  }
+  await command.run?.(rest)
+  return command.input ? '' : rest
 }
 
 async function submit() {
   if (props.running) return
-  const value = await runLeading(text.value.trim())
-  if (!value && !attachments.value.length) {
+  const written = text.value.trim()
+  const value = await runLeading(written)
+  if (!value && (written || !attachments.value.length)) {
     text.value = ''
     return
   }
@@ -261,7 +297,7 @@ function onKeydown(event: KeyboardEvent) {
       id="composer-menu"
       role="listbox"
       :aria-label="slashItems.length ? 'Commands' : 'Files'"
-      class="absolute inset-x-0 bottom-full mb-2 flex max-h-64 flex-col gap-0.5 overflow-y-auto rounded-xl border bg-popover p-1 text-popover-foreground shadow-md"
+      class="absolute inset-x-0 bottom-full z-20 mb-2 flex max-h-64 flex-col gap-0.5 overflow-y-auto rounded-xl border bg-popover p-1 text-popover-foreground shadow-md"
     >
       <button
         v-for="(m, i) in matches"
@@ -315,40 +351,42 @@ function onKeydown(event: KeyboardEvent) {
       </div>
     </div>
     <InputGroupAddon align="block-end" class="gap-1 px-2.5 pb-2.5">
-      <Tooltip>
-        <TooltipTrigger as-child>
-          <InputGroupButton
-            size="icon-sm"
-            variant="ghost"
-            :aria-label="attachLabel"
-            @click="attach().catch(reportError)"
-          >
-            <PaperclipIcon />
-          </InputGroupButton>
-        </TooltipTrigger>
-        <TooltipContent>{{ attachLabel }}</TooltipContent>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger as-child>
-          <InputGroupButton
-            size="sm"
-            variant="ghost"
-            class="rounded-full aria-pressed:bg-primary/20 aria-pressed:text-foreground"
-            :disabled="!canSearch"
-            :aria-pressed="webSearch"
-            @click="webSearch = !webSearch"
-          >
-            <GlobeIcon /> Search
-          </InputGroupButton>
-        </TooltipTrigger>
-        <TooltipContent>{{
-          canSearch ? 'Web search' : 'Add a Firecrawl key in Settings'
-        }}</TooltipContent>
-      </Tooltip>
-      <slot name="controls" />
+      <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+        <Tooltip>
+          <TooltipTrigger as-child>
+            <InputGroupButton
+              size="icon-sm"
+              variant="ghost"
+              :aria-label="attachLabel"
+              @click="attach().catch(reportError)"
+            >
+              <PaperclipIcon />
+            </InputGroupButton>
+          </TooltipTrigger>
+          <TooltipContent>{{ attachLabel }}</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger as-child>
+            <InputGroupButton
+              size="sm"
+              variant="ghost"
+              class="rounded-full aria-pressed:bg-primary/20 aria-pressed:text-foreground"
+              :disabled="!canSearch"
+              :aria-pressed="webSearch"
+              @click="webSearch = !webSearch"
+            >
+              <GlobeIcon /> Search
+            </InputGroupButton>
+          </TooltipTrigger>
+          <TooltipContent>{{
+            canSearch ? 'Web search' : 'Add a Firecrawl key in Settings'
+          }}</TooltipContent>
+        </Tooltip>
+        <slot name="controls" />
+      </div>
       <InputGroupButton
         v-if="running"
-        class="press ml-auto size-11 rounded-full"
+        class="press size-11 rounded-full"
         size="icon-sm"
         variant="default"
         aria-label="Stop"
@@ -358,7 +396,7 @@ function onKeydown(event: KeyboardEvent) {
       </InputGroupButton>
       <InputGroupButton
         v-else
-        class="press ml-auto size-11 rounded-full disabled:opacity-45"
+        class="press size-11 rounded-full disabled:opacity-45"
         size="icon-sm"
         variant="default"
         aria-label="Send"

@@ -11,7 +11,7 @@ describe('parseChatFile', () => {
         conversation: {
           title: 'Hi',
           systemPrompt: 'sys',
-          params: { temperature: 0.5, bogus: 1 },
+          params: { temperature: 0.5, bogus: 1, reasoning_effort: 'high' },
           characterId: 'k',
           createdAt: 5,
         },
@@ -36,11 +36,17 @@ describe('parseChatFile', () => {
       title: 'Hi',
       characterId: 'k',
       systemPrompt: 'sys',
-      params: { temperature: 0.5 },
+      params: { temperature: 0.5, reasoning_effort: 'high' },
       createdAt: 5,
     })
     expect(chat.messages).toHaveLength(2)
     expect(chat.messages[0]?.id).not.toBe('x')
+    const odd = {
+      version: 1,
+      conversation: { params: { reasoning_effort: 'huge' } },
+      messages: [{ role: 'user', variants: [{ content: 'q' }] }],
+    }
+    expect(parseChatFile('b.json', JSON.stringify(odd)).params).toEqual({})
     expect(chat.messages[0]?.attachments).toEqual([
       { name: 'a', dataUrl: 'data:image/png;base64,AA' },
       { name: 'c.md', text: 'doc' },

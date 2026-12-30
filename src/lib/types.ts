@@ -16,12 +16,16 @@ export function providerModelIds(provider: Provider): string[] {
   return modelId ? [modelId, ...models.filter((model) => model !== modelId)] : models
 }
 
+export const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+
+/** Sent with every request as they are; what is left out is up to the provider. */
 export interface Params {
   temperature?: number
   top_p?: number
   max_tokens?: number
   frequency_penalty?: number
   presence_penalty?: number
+  reasoning_effort?: (typeof EFFORTS)[number]
 }
 
 export interface ToolStep {
