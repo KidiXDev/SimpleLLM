@@ -1,0 +1,88 @@
+# Plugins
+
+Every plugin is a folder with a `manifest.json` and a CommonJS `main.js`. The folders here, [agent](agent) and [clock](clock), are bundled with the app. They use the same format, sandbox and API as any other plugin.
+
+- **Bundled**: add a folder here with those two files. It is picked up at build time, and its entry file must be `main.js`.
+- **Local**: choose **Settings → Plugins → Load folder**. After editing the files, click **Reload**. [word-count](../examples/plugins/word-count) is a complete example.
+
+[sdk.ts](sdk.ts) is the full API reference. It has no imports, so you can copy it next to your plugin for editor support:
+
+```js
+/** @type {import('./sdk').Plugin} */
+const plugin = {
+  activate(context) {},
+}
+module.exports = plugin
+```
+
+## manifest.json
+
+```json
+{
+  "id": "example.draft",
+  "name": "Draft",
+  "description": "Writes a draft, then improves it.",
+  "publisher": "Example",
+  "version": "1.0.0",
+  "host": "^1.1.0",
+  "permissions": ["model"],
+  "main": "main.js",
+  "contributes": {
+    "modes": [{ "id": "draft", "label": "Draft", "folder": false }],
+    "settings": [
+      { "key": "tone", "label": "Tone", "type": "text", "default": "friendly" },
+      { "key": "rounds", "label": "Rounds", "type": "number", "default": 2, "min": 1, "max": 5 }
+    ]
+  }
+}
+```
+
+- `id`: lowercase letters, digits, dots and dashes. Must be unique.
+- `host`: the plugin API range the plugin works with. The current API is `1.1.0`.
+- `contributes.modes`: chat modes the plugin registers. With `"folder": true` the user chooses a folder first, and the mode can use file and command tools in it.
+- `contributes.settings`: shown in Settings while the plugin is on. Types are `number`, `text`, `boolean` and `select` (with `options`). Settings are stored as plain text, so do not use them for passwords. For plugins with a mode, number settings named `maxSteps` and `commandTimeout` also set the limits of a run.
+- `permissions`: shown to the user before the plugin turns on. A new version that asks for more is turned off until the user approves again.
+
+| Permission        | Allows                                                                     |
+| ----------------- | -------------------------------------------------------------------------- |
+| `model`           | `models.*`, and `run.model.turn` in a mode                                 |
+| `chats:read`      | `chats.list`, `chats.get`, and the chat and message given to menu commands |
+| `chats:write`     | `chats.create`, `send`, `update`, `stop` and `remove`                      |
+| `library:read`    | `library.list`: prompts, personas, projects, workspaces and characters     |
+| `library:write`   | `library.save` and `library.remove`                                        |
+| `workspace:read`  | `files.pickFolder`, `read`, `list`, `glob`, `grep`, and tools that read    |
+| `workspace:write` | `files.write`, and tools that write                                        |
+| `process:exec`    | `process.run`, and tools that run commands                                 |
+| `web`             | `web.fetch`, `web.search`, and tools that use the network                  |
+
+`storage`, `settings` and `ui` need no permission.
+
+## Contributions
+
+Register these on the `context` given to `activate`, before it finishes.
+
+- **Modes** answer the messages of a chat: `context.modes.register({ id, run(run) {} })`. `run.model.turn({ system, tools })` streams a model reply into the chat, `run.tools.call(call)` runs a tool the model asked for, and `run.write(text)` adds text without a model. [agent/main.js](agent/main.js) is a complete mode.
+- **Tools** are offered to modes: `context.tools.register({ name, description, effect, parameters, run(args, tool) {} })`. `parameters` is a JSON Schema object. `effect` is `none`, `read`, `write`, `exec` or `network`, and needs the matching permission. `run` returns a string.
+- **Commands** appear in the places listed in `menus`: `palette` (the default, Ctrl+K), `chat` (a chat's menu) and `message` (a message's menu).
+- **Views** are pages listed in the sidebar and the command palette. `html` is the page body. Its scripts send messages with `simplellm.post(message)` and receive them with `simplellm.onMessage(handler)`. The plugin answers with `view.post(message)` while it handles a message. The page can use the app's colors through CSS variables such as `--background`, `--foreground`, `--muted-foreground`, `--primary`, `--border` and `--radius`.
+
+## API
+
+The rest of `context` can be used at any time, from any contribution:
+
+```js
+const id = await context.chats.create({ title: 'Ideas' })
+const reply = await context.chats.send(id, 'Suggest three names')
+await context.storage.set('last', reply)
+await context.ui.openChat(id)
+```
+
+Every call returns a promise and rejects with an error when a permission is missing or an argument is wrong. Arguments and results must be JSON data.
+
+## Limits
+
+- Plugins run in a Web Worker. They have no access to the page, the network, files or the app's storage except through this API. Views run in a sandboxed frame with inline scripts, styles and `data:` images only.
+- Private chats and provider addresses and keys are never available through `chats` and `models`. A menu command run on a private chat does receive that chat.
+- `files` and `process` only accept the folder of a chat, or one the user picked through `files.pickFolder` since the plugin was turned on.
+- While the plugin is running a mode or a tool, `files.write`, `process.run` and `web` are refused. Use `tools.call` there, so that the chat's permission mode, approvals and undo apply.
+- `process.run` uses `cmd.exe` on Windows and `sh` elsewhere.
