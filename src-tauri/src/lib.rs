@@ -83,6 +83,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/007_plugin_grants.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 8,
+            description: "plugin_modes",
+            sql: include_str!("../migrations/008_plugin_modes.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

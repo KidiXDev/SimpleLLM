@@ -1,13 +1,28 @@
-import { newId, type Effect, type Todo } from '@/lib/types'
 import type {
+  ChatMessage,
   CommandContext,
   CommandMenu,
+  Effect,
   JsonSchema,
-  Plugin,
-  PluginContext,
   PluginManifest,
+  RunContext,
+  Todo,
+  ToolCall,
   ToolContext,
-} from '@/plugins/sdk'
+} from '@plugins/sdk'
+
+import { errorText } from '@/lib/notify'
+import { newId } from '@/lib/types'
+
+import { isRecord } from './manifest'
+import {
+  API_PERMISSIONS,
+  isApiMethod,
+  OUTSIDE_RUNS,
+  type ApiCall,
+  type Contributions,
+  type HostPlugin,
+} from './methods'
 
 interface WorkerLike {
   send(message: unknown): void
@@ -17,8 +32,11 @@ interface WorkerLike {
 
 export type Spawn = (source: string) => WorkerLike
 
+type Kind = 'mode' | 'tool' | 'command' | 'view'
+
 const START_TIMEOUT = 5_000
-const COMMAND_TIMEOUT = 30_000
+// Commands and views may wait for a model, a dialog or a chat reply.
+const INTERACTION_TIMEOUT = 10 * 60_000
 const MAX_NOTIFY_CHARS = 300
 const EFFECTS = new Set<unknown>(['none', 'read', 'write', 'exec', 'network'] satisfies Effect[])
 const MENUS = new Set<unknown>(['palette', 'chat', 'message'] satisfies CommandMenu[])
@@ -40,35 +58,62 @@ const BOOTSTRAP = String.raw`'use strict';
   }
 })();
 const __post = self.postMessage.bind(self);
-const __handlers = { tool: new Map(), command: new Map(), view: new Map() };
+const __handlers = { mode: new Map(), tool: new Map(), command: new Map(), view: new Map() };
 const __registered = [];
 const __running = new Map();
+const __waiting = new Map();
 const __module = { exports: {} };
 let __loadError = null;
+let __started = false;
+let __requests = 0;
 const __plain = (value) => JSON.parse(JSON.stringify(value ?? null));
 const __message = (err) => String((err && err.message) || err);
-const __event = (id, event, value) => __post({ type: 'event', id, event, value });
+const __request = (call, method, args) => {
+  const reply = new Promise((resolve, reject) => {
+    const id = ++__requests;
+    const plain = __plain(args);
+    __waiting.set(id, { resolve, reject });
+    __post({ type: 'request', id, call, method, args: plain });
+  });
+  reply.catch(() => {});
+  return reply;
+};
+const __methods = (call, names) => {
+  const api = {};
+  for (const name of names) {
+    const path = name.split('.');
+    const key = path.pop();
+    const area = path.reduce((parent, part) => (parent[part] ??= {}), api);
+    area[key] = (...args) => __request(call, name, args);
+  }
+  return api;
+};
+const __register = (kind, id, run, contribution) => {
+  if (__started) throw new Error('Register contributions before activate finishes');
+  if (typeof run !== 'function') throw new Error('A ' + kind + ' needs a run function');
+  __handlers[kind].set(String(id), run);
+  __registered.push({ kind, ...__plain(contribution) });
+};
 const __context = {
-  tools: { register(spec) {
-    if (!spec || typeof spec.run !== 'function') throw new Error('A tool needs a run function');
-    __handlers.tool.set(String(spec.name), spec.run);
-    __registered.push({ kind: 'tool', name: spec.name, description: spec.description,
-      effect: spec.effect, parameters: __plain(spec.parameters) });
+  modes: { register: ({ run, id }) => __register('mode', id, run, { id }) },
+  tools: { register: ({ run, ...spec }) => __register('tool', spec.name, run, spec) },
+  commands: { register: ({ run, ...spec }) => __register('command', spec.id, run, spec) },
+  views: { register: ({ onMessage, ...spec }) => {
+    if (typeof spec.html !== 'string') throw new Error('A view needs html');
+    __register('view', spec.id, onMessage ?? (() => {}), spec);
   } },
-  commands: { register(spec) {
-    if (!spec || typeof spec.run !== 'function') throw new Error('A command needs a run function');
-    __handlers.command.set(String(spec.id), spec.run);
-    __registered.push({ kind: 'command', id: spec.id, label: spec.label, menus: __plain(spec.menus) });
-  } },
-  views: { register(spec) {
-    if (!spec || typeof spec.html !== 'string') throw new Error('A view needs html');
-    __handlers.view.set(String(spec.id), typeof spec.onMessage === 'function' ? spec.onMessage : () => {});
-    __registered.push({ kind: 'view', id: spec.id, title: spec.title, html: spec.html });
-  } },
-  modes: { register() { throw new Error('Local plugins cannot add modes yet'); } },
+  ...__methods(null, API_METHODS),
 };
 self.onmessage = async (event) => {
   const m = event.data || {};
+  if (m.type === 'response') {
+    const waiting = __waiting.get(m.id);
+    __waiting.delete(m.id);
+    if (!waiting) return;
+    if (m.ok) waiting.resolve(m.value);
+    else waiting.reject(new Error(m.error));
+    return;
+  }
   if (m.type === 'activate') {
     try {
       if (__loadError) throw __loadError;
@@ -78,6 +123,7 @@ self.onmessage = async (event) => {
         throw new Error('main.js must export an object with activate(context)');
       }
       await plugin.activate(__context);
+      __started = true;
       __post({ type: 'ready', registrations: __registered });
     } catch (err) { __post({ type: 'failed', error: __message(err) }); }
     return;
@@ -87,26 +133,16 @@ self.onmessage = async (event) => {
   const controller = new AbortController();
   __running.set(m.id, controller);
   try {
-    const run = __handlers[m.kind] && __handlers[m.kind].get(m.name);
+    const run = __handlers[m.kind].get(m.name);
     if (!run) throw new Error('Unknown ' + m.kind + ': ' + m.name);
-    const c = m.context || {};
-    const value = m.kind === 'tool'
-      ? await run(m.args, { root: c.root, signal: controller.signal,
-          output: (chunk) => __event(m.id, 'output', String(chunk)),
-          todos: (list) => __event(m.id, 'todos', __plain(list)),
-          plan: (markdown) => __event(m.id, 'plan', String(markdown)) })
-      : m.kind === 'view'
-      ? await run(m.args, { post: (message) => __event(m.id, 'post', __plain(message)) })
-      : await run({ chat: c.chat || null, message: c.message || null,
-          notify: (text) => __event(m.id, 'notify', String(text)),
-          copy: async (text) => __event(m.id, 'copy', String(text)),
-          newChat: async (mode) => __event(m.id, 'newChat', String(mode)) });
+    const context = { ...m.context, signal: controller.signal, ...__methods(m.id, m.methods) };
+    const value = 'input' in m ? await run(m.input, context) : await run(context);
     __post({ type: 'result', id: m.id, ok: true, value: value === undefined ? '' : String(value) });
   } catch (err) {
     __post({ type: 'result', id: m.id, ok: false, error: __message(err) });
   } finally { __running.delete(m.id); }
 };
-`
+`.replace('API_METHODS', JSON.stringify(Object.keys(API_PERMISSIONS)))
 
 const workerSource = (code: string) =>
   `${BOOTSTRAP}\ntry { (function (module, exports) {\n${code}\n}).call(undefined, __module, __module.exports); } catch (err) { __loadError = err; }\n`
@@ -129,9 +165,6 @@ const spawnWorker: Spawn = (source) => {
 
 const str = (v: unknown, fallback = '') => (typeof v === 'string' ? v : fallback)
 
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v)
-
 function parseSchema(value: unknown, tool: string): JsonSchema {
   if (!isRecord(value) || value['type'] !== 'object' || !isRecord(value['properties'])) {
     throw new Error(`Tool ${tool} needs parameters of type "object" with properties`)
@@ -139,113 +172,206 @@ function parseSchema(value: unknown, tool: string): JsonSchema {
   return value as unknown as JsonSchema
 }
 
-const isTodos = (v: unknown): v is Todo[] =>
-  Array.isArray(v) &&
-  v.every((t) => isRecord(t) && typeof t['text'] === 'string' && STATUSES.has(t['status']))
+function parseTodos(value: unknown): Todo[] {
+  if (!Array.isArray(value)) throw new Error('todos must be an array')
+  return value.map((t: unknown) => {
+    const { text, status } = isRecord(t) ? t : {}
+    if (typeof text !== 'string' || !STATUSES.has(status)) {
+      throw new Error('Each todo needs text and a status of pending, active or done')
+    }
+    return { text, status: status as Todo['status'] }
+  })
+}
 
-type Events = (event: string, value: unknown) => void
+function parseTurn(value: unknown): { system: string; tools: string[] } {
+  const { system, tools } = isRecord(value) ? value : {}
+  return { system: str(system), tools: Array.isArray(tools) ? tools.map(String) : [] }
+}
+
+function parseCall(value: unknown): ToolCall {
+  const { id, name, args } = isRecord(value) ? value : {}
+  return { id: str(id) || newId(), name: str(name), args: str(args) }
+}
+
+type Handlers = Record<string, (...args: unknown[]) => unknown>
+
+const toolHandlers = (tool: ToolContext): Handlers => ({
+  output: (chunk) => tool.output(String(chunk)),
+  todos: (items) => tool.todos(parseTodos(items)),
+  plan: (markdown) => tool.plan(String(markdown)),
+  'tools.call': (name, args) => tool.tools.call(String(name), isRecord(args) ? args : {}),
+})
+
+const runHandlers = (run: RunContext): Handlers => ({
+  permission: () => run.permission(),
+  messages: (): Promise<ChatMessage[]> => run.messages(),
+  readFile: (path) => run.readFile(String(path)),
+  listDir: (path, depth) => run.listDir(String(path), Number(depth) || 1),
+  write: (text) => run.write(String(text)),
+  'model.turn': (request) => run.model.turn(parseTurn(request)),
+  'tools.list': () => run.tools.list(),
+  'tools.call': (call) => run.tools.call(parseCall(call)),
+  finish: (status) => run.finish(status === 'plan_ready' ? status : 'done'),
+})
+
+const commandHandlers = (command: CommandContext): Handlers => ({
+  notify: (message) => command.notify(String(message).slice(0, MAX_NOTIFY_CHARS)),
+  copy: (text) => command.copy(String(text)),
+  newChat: (mode) => command.newChat(String(mode)),
+})
+
+interface Call {
+  kind: Kind
+  name: string
+  input?: unknown
+  context?: unknown
+}
 
 interface Pending {
+  kind: Kind
+  handlers: Handlers
+  /** Requests from the plugin that the app is still working on for this call. */
+  requests: Set<Promise<unknown>>
   resolve(value: string): void
   reject(error: Error): void
-  events: Events
 }
 
 /** A plugin whose code runs in a Web Worker and reaches the app only through messages. */
-export function workerPlugin(manifest: PluginManifest, code: string, spawn = spawnWorker): Plugin {
+export function workerPlugin(
+  manifest: PluginManifest,
+  code: string,
+  spawn = spawnWorker,
+): HostPlugin {
   let worker: WorkerLike | null = null
+  let api: ApiCall | null = null
+  let lifetime = new AbortController()
   const calls = new Map<string, Pending>()
 
   function stop(reason: string) {
+    lifetime.abort(new Error(reason))
     worker?.terminate()
     worker = null
     for (const c of calls.values()) c.reject(new Error(reason))
     calls.clear()
   }
 
+  const inRun = () => [...calls.values()].some((c) => c.kind === 'mode' || c.kind === 'tool')
+
+  function callApi(method: string, args: unknown[]): Promise<unknown> {
+    if (!api || !isApiMethod(method)) throw new Error(`Unknown method: ${method}`)
+    if (OUTSIDE_RUNS.has(method) && inRun()) {
+      throw new Error(`${method} is not available during a run. Use tools.call instead.`)
+    }
+    return api(method, args, lifetime.signal)
+  }
+
+  async function callHandler(callId: string, method: string, args: unknown[]): Promise<unknown> {
+    const c = calls.get(callId)
+    if (!c) throw new Error('This call has ended')
+    const handler = Object.hasOwn(c.handlers, method) ? c.handlers[method] : undefined
+    if (!handler) throw new Error(`Unknown method: ${method}`)
+    const request = (async () => handler(...args))()
+    c.requests.add(request)
+    try {
+      return await request
+    } finally {
+      c.requests.delete(request)
+    }
+  }
+
+  async function respond(data: Record<string, unknown>) {
+    const caller = worker
+    const { id, call: callId } = data
+    const method = String(data['method'])
+    const args = Array.isArray(data['args']) ? data['args'] : []
+    let reply: { ok: true; value: unknown } | { ok: false; error: string }
+    try {
+      const value = await (typeof callId === 'string'
+        ? callHandler(callId, method, args)
+        : callApi(method, args))
+      // Store data is reactive, and proxies cannot be posted.
+      reply = { ok: true, value: JSON.parse(JSON.stringify(value ?? null)) as unknown }
+    } catch (e) {
+      reply = { ok: false, error: errorText(e) }
+    }
+    if (worker === caller) caller?.send({ type: 'response', id, ...reply })
+  }
+
   function receive(data: unknown, started: (m: Record<string, unknown>) => void) {
     if (!isRecord(data)) return
     if (data['type'] === 'ready' || data['type'] === 'failed') return started(data)
-    const c = calls.get(String(data['id']))
-    if (!c) return
-    if (data['type'] === 'event') c.events(String(data['event']), data['value'])
+    if (data['type'] === 'request') return void respond(data)
     if (data['type'] !== 'result') return
-    calls.delete(String(data['id']))
-    if (data['ok'] === true) c.resolve(str(data['value']))
-    else c.reject(new Error(str(data['error'], 'Plugin error')))
+    const id = String(data['id'])
+    const c = calls.get(id)
+    calls.delete(id)
+    if (data['ok'] === true) c?.resolve(str(data['value']))
+    else c?.reject(new Error(str(data['error'], 'Plugin error')))
   }
 
-  function call(
-    message: { kind: 'tool' | 'command' | 'view'; name: string; args?: unknown; context?: unknown },
-    events: Events,
-    signal: AbortSignal,
-  ): Promise<string> {
+  function call(message: Call, handlers: Handlers, signal: AbortSignal): Promise<string> {
     const w = worker
     if (!w) return Promise.reject(new Error(`${manifest.name} is not running`))
     const id = newId()
     return new Promise((resolve, reject) => {
+      const requests = new Set<Promise<unknown>>()
       const abort = () => {
         calls.delete(id)
         w.send({ type: 'abort', id })
-        reject(signal.reason as Error)
+        // Tool calls record how they ended, so a stopped run is over only after they settle.
+        void Promise.allSettled(requests).then(() => reject(signal.reason as Error))
       }
       if (signal.aborted) return abort()
       signal.addEventListener('abort', abort, { once: true })
       const done = () => signal.removeEventListener('abort', abort)
       calls.set(id, {
+        kind: message.kind,
+        handlers,
+        requests,
         resolve: (v) => (done(), resolve(v)),
         reject: (e) => (done(), reject(e)),
-        events,
       })
-      w.send({ type: 'call', id, ...message })
+      w.send({ type: 'call', id, ...message, methods: Object.keys(handlers) })
     })
   }
 
-  function register(ctx: PluginContext, raw: unknown) {
-    if (!isRecord(raw)) throw new Error('Invalid registration')
-    if (raw['kind'] === 'tool') {
-      const name = String(raw['name'])
-      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(name)) throw new Error(`Invalid tool name: ${name}`)
-      const effect = (raw['effect'] ?? 'none') as Effect
-      if (!EFFECTS.has(effect)) throw new Error(`Tool ${name} has an unknown effect`)
-      ctx.tools.register({
-        name,
-        description: str(raw['description']).slice(0, 2000),
-        effect,
-        parameters: parseSchema(raw['parameters'], name),
-        run: (args, tc: ToolContext) =>
-          call(
-            { kind: 'tool', name, args, context: { root: tc.root } },
-            (event, value) => {
-              if (event === 'output') tc.output(String(value))
-              if (event === 'plan') tc.plan(String(value))
-              if (event === 'todos' && isTodos(value)) tc.todos(value)
-            },
-            tc.signal,
-          ),
-      })
-      return
-    }
-    const id = String(raw['id'])
-    if (!/^[a-zA-Z0-9-]{1,64}$/.test(id))
-      throw new Error(`Invalid ${String(raw['kind'])} id: ${id}`)
-    if (raw['kind'] === 'view') {
-      const title = str(raw['title']).slice(0, 80)
-      if (!title.trim()) throw new Error(`View ${id} needs a title`)
-      ctx.views.register({
-        id,
-        title,
-        html: str(raw['html']),
-        onMessage: async (message, view) => {
-          await call(
-            { kind: 'view', name: id, args: message },
-            (event, value) => event === 'post' && view.post(value),
-            AbortSignal.timeout(COMMAND_TIMEOUT),
-          )
-        },
-      })
-      return
-    }
+  function registerTool(ctx: Contributions, raw: Record<string, unknown>) {
+    const name = String(raw['name'])
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(name)) throw new Error(`Invalid tool name: ${name}`)
+    const effect = (raw['effect'] ?? 'none') as Effect
+    if (!EFFECTS.has(effect)) throw new Error(`Tool ${name} has an unknown effect`)
+    ctx.tools.register({
+      name,
+      description: str(raw['description']).slice(0, 2000),
+      effect,
+      parameters: parseSchema(raw['parameters'], name),
+      run: (input, tool) =>
+        call(
+          { kind: 'tool', name, input, context: { root: tool.root } },
+          toolHandlers(tool),
+          tool.signal,
+        ),
+    })
+  }
+
+  function registerView(ctx: Contributions, id: string, raw: Record<string, unknown>) {
+    const title = str(raw['title']).slice(0, 80)
+    if (!title.trim()) throw new Error(`View ${id} needs a title`)
+    ctx.views.register({
+      id,
+      title,
+      html: str(raw['html']),
+      onMessage: async (input, view) => {
+        await call(
+          { kind: 'view', name: id, input },
+          { post: (message) => view.post(message) },
+          AbortSignal.timeout(INTERACTION_TIMEOUT),
+        )
+      },
+    })
+  }
+
+  function registerCommand(ctx: Contributions, id: string, raw: Record<string, unknown>) {
     const menus = raw['menus'] ?? ['palette']
     if (!Array.isArray(menus) || !menus.every((m) => MENUS.has(m))) {
       throw new Error(`Command ${id} has unknown menus`)
@@ -256,25 +382,44 @@ export function workerPlugin(manifest: PluginManifest, code: string, spawn = spa
       id,
       label,
       menus: menus as CommandMenu[],
-      run: async (cc: CommandContext) => {
+      run: async (command) => {
+        const { chat, message } = command
         await call(
-          { kind: 'command', name: id, context: { chat: cc.chat, message: cc.message } },
-          (event, value) => {
-            const text = String(value)
-            if (event === 'notify') cc.notify(text.slice(0, MAX_NOTIFY_CHARS))
-            if (event === 'copy') void cc.copy(text)
-            if (event === 'newChat') void cc.newChat(text)
-          },
-          AbortSignal.timeout(COMMAND_TIMEOUT),
+          { kind: 'command', name: id, context: { chat, message } },
+          commandHandlers(command),
+          AbortSignal.timeout(INTERACTION_TIMEOUT),
         )
       },
     })
+  }
+
+  function registerMode(ctx: Contributions, id: string) {
+    ctx.modes.register({
+      id,
+      run: async (run) => {
+        const { root, signal } = run
+        await call({ kind: 'mode', name: id, context: { root } }, runHandlers(run), signal)
+      },
+    })
+  }
+
+  function register(ctx: Contributions, raw: unknown) {
+    if (!isRecord(raw)) throw new Error('Invalid registration')
+    const kind = raw['kind'] as Kind
+    if (kind === 'tool') return registerTool(ctx, raw)
+    const id = String(raw['id'])
+    if (!/^[a-zA-Z0-9-]{1,64}$/.test(id)) throw new Error(`Invalid ${kind} id: ${id}`)
+    if (kind === 'mode') return registerMode(ctx, id)
+    if (kind === 'view') return registerView(ctx, id, raw)
+    registerCommand(ctx, id, raw)
   }
 
   return {
     manifest,
     async activate(ctx) {
       stop('Plugin restarted')
+      lifetime = new AbortController()
+      api = ctx.api
       const w = spawn(workerSource(code))
       worker = w
       const ready = await new Promise<Record<string, unknown>>((resolve, reject) => {

@@ -48,6 +48,7 @@ interface ConversationRow {
   project_id: string | null
   created_at: number
   updated_at: number
+  agent_mode: string | null
   root: string | null
   permission: Permission | null
 }
@@ -96,14 +97,16 @@ async function saveConversation(c: Conversation) {
   )
   if (c.agent) {
     await execute(
-      `INSERT INTO agent_chats (conversation_id, root, permission) VALUES ($1, $2, $3)
-       ON CONFLICT(conversation_id) DO UPDATE SET root = excluded.root, permission = excluded.permission`,
-      [c.id, c.agent.root, c.agent.permission],
+      `INSERT INTO agent_chats (conversation_id, root, permission, mode) VALUES ($1, $2, $3, $4)
+       ON CONFLICT(conversation_id) DO UPDATE SET root = excluded.root,
+         permission = excluded.permission, mode = excluded.mode`,
+      [c.id, c.agent.root, c.agent.permission, c.agent.mode],
     )
   }
 }
 
-const DEFAULT_AGENT: AgentConfig = { root: '', permission: 'manual' }
+/** Chats restored from a backup have no row in agent_chats, so they fall back to this. */
+const DEFAULT_AGENT: AgentConfig = { mode: 'agent', root: '', permission: 'manual' }
 
 /** A run left mid-step by a closed app can only be continued. */
 function markInterrupted(m: Message) {
@@ -148,7 +151,7 @@ export const useChats = defineStore('chats', () => {
 
   async function load() {
     const rows = await select<ConversationRow>(
-      `SELECT c.*, a.root, a.permission FROM conversations c
+      `SELECT c.*, a.mode AS agent_mode, a.root, a.permission FROM conversations c
        LEFT JOIN agent_chats a ON a.conversation_id = c.id`,
     )
     for (const r of rows) persisted.add(r.id)
@@ -170,7 +173,11 @@ export const useChats = defineStore('chats', () => {
       projectId: r.project_id,
       agent:
         r.mode === 'agent'
-          ? { root: r.root ?? '', permission: r.permission ?? DEFAULT_AGENT.permission }
+          ? {
+              mode: r.agent_mode ?? DEFAULT_AGENT.mode,
+              root: r.root ?? DEFAULT_AGENT.root,
+              permission: r.permission ?? DEFAULT_AGENT.permission,
+            }
           : null,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
@@ -217,7 +224,8 @@ export const useChats = defineStore('chats', () => {
 
   function create(
     options: {
-      mode?: ChatMode
+      /** 'chat' or the id of a plugin's mode. */
+      mode?: string
       characterId?: string
       private?: boolean
       workspaceId?: string | null
@@ -230,11 +238,12 @@ export const useChats = defineStore('chats', () => {
     const project = projects.byId(options.projectId ?? null)
     const workspace = settings.workspaceById(options.workspaceId ?? project?.workspaceId ?? null)
     const workspaceProvider = settings.providerById(workspace?.providerId ?? null)
+    const agentMode = !character && options.mode !== 'chat' && options.mode
     const now = Date.now()
     const c: Conversation = {
       id: newId(),
       title: character?.card.data.name ?? NEW_TITLE,
-      mode: character ? 'roleplay' : (options.mode ?? 'chat'),
+      mode: character ? 'roleplay' : agentMode ? 'agent' : 'chat',
       providerId: (workspaceProvider ?? provider)?.id ?? null,
       model: (workspaceProvider && workspace?.model) || settings.defaultModel,
       systemPrompt: workspace?.systemPrompt ?? '',
@@ -247,7 +256,7 @@ export const useChats = defineStore('chats', () => {
       archived: false,
       workspaceId: workspace?.id ?? null,
       projectId: project?.id ?? null,
-      agent: !character && options.mode === 'agent' ? { ...DEFAULT_AGENT } : null,
+      agent: agentMode ? { ...DEFAULT_AGENT, mode: agentMode } : null,
       createdAt: now,
       updatedAt: now,
     }

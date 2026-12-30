@@ -72,7 +72,7 @@ export default defineConfig({
     options: { typeAware: true, typeCheck: true },
   },
   test: {
-    include: ['src/**/*.test.ts'],
+    include: ['{src,plugins}/**/*.test.ts'],
   },
   plugins: lazyPlugins(() => [vue(), tailwindcss()]),
 })

@@ -1,10 +1,11 @@
+import type { ChatSnapshot, PluginManifest } from '@plugins/sdk'
 import { invoke } from '@tauri-apps/api/core'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { toast } from 'vue-sonner'
 
 import { select } from '@/lib/db'
-import { localTime } from '@/plugins/example'
-import { definePlugin, type CommandContext, type PluginManifest } from '@/plugins/sdk'
+import type * as WorkerModule from '@/plugins/host/worker'
 
 import { useChats } from './chats'
 import { usePlugins } from './plugins'
@@ -26,23 +27,22 @@ vi.mock('@tauri-apps/api/core', () => ({
   }),
 }))
 
-const seen: (CommandContext['chat'] | null)[] = []
-// The real worker runtime is covered in worker.test.ts; here main.js is just the command label.
-vi.mock('@/plugins/host/worker', () => ({
-  workerPlugin: (manifest: PluginManifest, code: string) => ({
-    manifest,
-    activate(ctx: { commands: { register(c: unknown): void } }) {
-      ctx.commands.register({
-        id: 'hello',
-        label: code,
-        menus: ['chat'],
-        run: async (c: CommandContext) => void seen.push(c.chat),
-      })
-    },
-  }),
-}))
+vi.mock('@/plugins/host/worker', async (importOriginal) => {
+  const original = await importOriginal<typeof WorkerModule>()
+  const { vmSpawn } = await import('@/plugins/host/testWorker')
+  const workerPlugin = (manifest: PluginManifest, code: string) =>
+    original.workerPlugin(manifest, code, vmSpawn)
+  return { ...original, workerPlugin }
+})
 
-function localFolder(path: string, manifest: object, code = 'Hello') {
+const helloCode = (label: string) => `exports.activate = (ctx) => ctx.commands.register({
+  id: 'hello', label: '${label}', menus: ['chat'],
+  run: (command) => command.notify(JSON.stringify(command.chat)),
+})`
+
+const lastNotice = () => JSON.parse(vi.mocked(toast).mock.lastCall?.[0] as string) as ChatSnapshot
+
+function localFolder(path: string, manifest: object, label = 'Hello') {
   files[`${path}/manifest.json`] = JSON.stringify({
     id: 'local.hello',
     name: 'Hello',
@@ -51,7 +51,7 @@ function localFolder(path: string, manifest: object, code = 'Hello') {
     permissions: ['chats:read'],
     ...manifest,
   })
-  files[`${path}/main.js`] = code
+  files[`${path}/main.js`] = helloCode(label)
 }
 
 const testManifest = (id: string, extra: Partial<PluginManifest> = {}): PluginManifest => ({
@@ -62,14 +62,14 @@ const testManifest = (id: string, extra: Partial<PluginManifest> = {}): PluginMa
   version: '1.0.0',
   host: '^1.0.0',
   permissions: [],
-  contributes: {},
+  main: 'main.js',
+  contributes: { modes: [], settings: [] },
   ...extra,
 })
 
 describe('plugin registry', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
-    seen.length = 0
     for (const key of Object.keys(files)) delete files[key]
     vi.mocked(select).mockResolvedValue([])
   })
@@ -104,19 +104,20 @@ describe('plugin registry', () => {
     )
     await plugins.load()
     expect(plugins.status('simplellm.agent')).toBe('review')
-    expect(plugins.agentEnabled).toBe(false)
+    expect(plugins.activeModes).toEqual([])
+    expect(plugins.modeInfo('agent')?.label).toBe('Agent')
     expect(plugins.missing('simplellm.agent')).toContain('process:exec')
 
     await plugins.setEnabled('simplellm.agent', true, true)
     expect(plugins.status('simplellm.agent')).toBe('on')
-    expect(plugins.agentEnabled).toBe(true)
+    expect(plugins.activeModes).toEqual([{ id: 'agent', label: 'Agent', folder: true }])
   })
 
   it('refuses plugins built for another host API or that take a name another plugin owns', async () => {
     const plugins = usePlugins()
     plugins.plugins.push(
-      definePlugin({ manifest: testManifest('test.future', { host: '^2.0.0' }), activate() {} }),
-      definePlugin({
+      { manifest: testManifest('test.future', { host: '^2.0.0' }), activate() {} },
+      {
         manifest: testManifest('test.clash'),
         activate(ctx) {
           ctx.commands.register({ id: 'ok', label: 'Ok', run: async () => {} })
@@ -128,7 +129,7 @@ describe('plugin registry', () => {
             run: async () => '',
           })
         },
-      }),
+      },
     )
     expect(plugins.status('test.future')).toBe('incompatible')
     await expect(plugins.setEnabled('test.future', true)).rejects.toThrow('needs a newer SimpleLLM')
@@ -191,8 +192,8 @@ describe('plugin registry', () => {
     localFolder('/dev/hello', {})
     await plugins.addLocal('/dev/hello')
     await plugins.setEnabled('local.hello', true, true)
-    await plugins.runCommand('local.hello:hello', vi.fn(), { conversation: c })
-    expect(seen[0]).toEqual({
+    await plugins.runCommand('local.hello:hello', { conversation: c })
+    expect(lastNotice()).toEqual({
       id: c.id,
       title: 'Trip',
       mode: 'chat',
@@ -202,27 +203,42 @@ describe('plugin registry', () => {
     localFolder('/dev/other', { id: 'local.other', permissions: [] })
     await plugins.addLocal('/dev/other')
     await plugins.setEnabled('local.other', true)
-    await plugins.runCommand('local.other:hello', vi.fn(), { conversation: c })
-    expect(seen[1]).toBeNull()
+    await plugins.runCommand('local.other:hello', { conversation: c })
+    expect(lastNotice()).toBeNull()
   })
 
   it('lists views while their plugin runs', async () => {
     const plugins = usePlugins()
-    plugins.plugins.push(
-      definePlugin({
-        manifest: testManifest('test.view'),
-        activate: (ctx) => ctx.views.register({ id: 'board', title: 'Board', html: '' }),
-      }),
-    )
+    plugins.plugins.push({
+      manifest: testManifest('test.view'),
+      activate: (ctx) => ctx.views.register({ id: 'board', title: 'Board', html: '' }),
+    })
     await plugins.setEnabled('test.view', true)
     expect(plugins.viewPages).toEqual([{ path: '/plugin/test.view/board', title: 'Board' }])
     await plugins.setEnabled('test.view', false)
     expect(plugins.viewPages).toEqual([])
   })
 
-  it('formats the example plugin time with its offset', () => {
-    expect(localTime(new Date(2026, 0, 2, 3, 4, 5))).toMatch(
-      /^2026-01-02 03:04:05 \S+ \(UTC[+-]\d\d:\d\d\)$/,
+  it('runs the bundled clock and opens chats with the navigator', async () => {
+    const plugins = usePlugins()
+    const go = vi.fn()
+    plugins.setNavigator(go)
+    await plugins.setEnabled('simplellm.example', true)
+    await plugins.runCommand('simplellm.example:show-time')
+    expect(vi.mocked(toast).mock.lastCall?.[0]).toMatch(
+      /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \S+ \(UTC[+-]\d\d:\d\d\)$/,
     )
+    await plugins.setEnabled('simplellm.agent', true, true)
+    await plugins.runCommand('simplellm.agent:new-chat')
+    expect(go).toHaveBeenCalledWith(`/c/${useChats().conversations[0]?.id}`)
+  })
+
+  it('only accepts modes listed in the manifest', async () => {
+    const plugins = usePlugins()
+    plugins.plugins.push({
+      manifest: testManifest('test.mode'),
+      activate: (ctx) => ctx.modes.register({ id: 'hidden', run() {} }),
+    })
+    await expect(plugins.setEnabled('test.mode', true)).rejects.toThrow('not listed in manifest')
   })
 })

@@ -1,23 +1,23 @@
-import type { PluginManifest, PluginPermission } from '@/plugins/sdk'
+import type {
+  ModeInfo,
+  PluginManifest,
+  PluginPermission,
+  SettingSpec,
+  SettingValue,
+} from '@plugins/sdk'
 
-const HOST_API_VERSION = '1.0.0'
-
-const PERMISSIONS = new Set<unknown>([
-  'model',
-  'workspace:read',
-  'workspace:write',
-  'process:exec',
-  'web',
-  'chats:read',
-] satisfies PluginPermission[])
+const HOST_API_VERSION = '1.1.0'
 
 export const PERMISSION_LABELS: Record<PluginPermission, string> = {
   model: 'Use models',
+  'chats:read': 'Read chats',
+  'chats:write': 'Create, change and delete chats',
+  'library:read': 'Read prompts, personas, projects, workspaces and characters',
+  'library:write': 'Change prompts, personas, projects, workspaces and characters',
   'workspace:read': 'Read files',
   'workspace:write': 'Edit files',
   'process:exec': 'Run commands',
   web: 'Web access',
-  'chats:read': 'Read chats',
 }
 
 type Version = [number, number, number]
@@ -50,7 +50,7 @@ export function satisfies(version: string, range: string): boolean {
 
 export const compatible = (manifest: PluginManifest) => satisfies(HOST_API_VERSION, manifest.host)
 
-const isRecord = (v: unknown): v is Record<string, unknown> =>
+export const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
 
 function text(raw: Record<string, unknown>, key: string, max: number, fallback?: string): string {
@@ -60,8 +60,57 @@ function text(raw: Record<string, unknown>, key: string, max: number, fallback?:
   return value.trim()
 }
 
-/** Validates a local plugin's manifest.json. Local plugins cannot add modes or settings yet. */
-export function parseManifest(json: string): PluginManifest & { main: string } {
+function list(raw: Record<string, unknown>, key: string): Record<string, unknown>[] {
+  const value = raw[key] ?? []
+  if (!Array.isArray(value) || !value.every(isRecord)) {
+    throw new Error(`"contributes.${key}" must be a list of objects`)
+  }
+  return value
+}
+
+const RESERVED_MODES = new Set(['chat', 'roleplay'])
+
+function parseMode(raw: Record<string, unknown>): ModeInfo {
+  const id = text(raw, 'id', 64)
+  if (!/^[a-z0-9-]+$/.test(id) || RESERVED_MODES.has(id)) throw new Error(`Invalid mode id: ${id}`)
+  return { id, label: text(raw, 'label', 24), folder: raw['folder'] === true }
+}
+
+const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
+/** The value a setting has for the plugin: the saved one if it is still valid, or the default. */
+export function settingValue(spec: SettingSpec, value: unknown): SettingValue {
+  if (spec.type === 'number') {
+    return isNumber(value) ? Math.min(Math.max(value, spec.min), spec.max) : spec.default
+  }
+  if (spec.type === 'select') {
+    return spec.options.find((o) => o.value === value)?.value ?? spec.default
+  }
+  return typeof value === typeof spec.default ? (value as SettingValue) : spec.default
+}
+
+function parseSetting(raw: Record<string, unknown>): SettingSpec {
+  const key = text(raw, 'key', 64)
+  const base = { key, label: text(raw, 'label', 60) }
+  const { type, default: value, min, max, options } = raw
+  if (type === 'number' && isNumber(value) && isNumber(min) && isNumber(max)) {
+    if (min <= value && value <= max) return { ...base, type, default: value, min, max }
+  }
+  if (type === 'boolean' && typeof value === 'boolean') return { ...base, type, default: value }
+  if (type === 'text' && typeof value === 'string') return { ...base, type, default: value }
+  if (type === 'select' && Array.isArray(options) && options.every(isRecord)) {
+    const choices = options.map((o) => ({
+      value: text(o, 'value', 64),
+      label: text(o, 'label', 60),
+    }))
+    const chosen = choices.find((o) => o.value === value)
+    if (chosen) return { ...base, type, default: chosen.value, options: choices }
+  }
+  throw new Error(`Setting ${key} has an invalid type, default or range`)
+}
+
+/** Validates a plugin's manifest.json. */
+export function parseManifest(json: string): PluginManifest {
   let raw: unknown
   try {
     raw = JSON.parse(json)
@@ -78,13 +127,12 @@ export function parseManifest(json: string): PluginManifest & { main: string } {
   const permissions = raw['permissions'] ?? []
   if (!Array.isArray(permissions)) throw new Error('"permissions" must be a list')
   for (const p of permissions) {
-    if (!PERMISSIONS.has(p)) throw new Error(`Unknown permission: ${String(p)}`)
+    if (typeof p !== 'string' || !Object.hasOwn(PERMISSION_LABELS, p)) {
+      throw new Error(`Unknown permission: ${String(p)}`)
+    }
   }
   const contributes = raw['contributes'] ?? {}
   if (!isRecord(contributes)) throw new Error('"contributes" must be an object')
-  if (Object.keys(contributes).length) {
-    throw new Error('Local plugins cannot contribute modes or settings yet')
-  }
   const main = text(raw, 'main', 200, 'main.js')
   if (!main.endsWith('.js')) throw new Error('"main" must be a .js file')
   return {
@@ -96,6 +144,9 @@ export function parseManifest(json: string): PluginManifest & { main: string } {
     host: text(raw, 'host', 32),
     permissions: [...new Set(permissions as PluginPermission[])],
     main,
-    contributes: {},
+    contributes: {
+      modes: list(contributes, 'modes').map(parseMode),
+      settings: list(contributes, 'settings').map(parseSetting),
+    },
   }
 }

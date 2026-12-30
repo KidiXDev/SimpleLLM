@@ -1,5 +1,6 @@
-import type { Effect, Permission } from '@/lib/types'
-import type { JsonSchema, PluginPermission } from '@/plugins/sdk'
+import type { Effect, JsonSchema, Permission, PluginPermission } from '@plugins/sdk'
+
+import { isRecord } from './manifest'
 
 type Decision = 'allow' | 'ask' | 'deny'
 
@@ -83,9 +84,6 @@ export function decide(
   const always = asking.every((r) => r.rule) ? asking.map((r) => r.rule ?? '') : null
   return { decision, reasons: [...new Set(reasons)], always }
 }
-
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v)
 
 const TYPE_CHECKS: Record<JsonSchema['properties'][string]['type'], (v: unknown) => boolean> = {
   string: (v) => typeof v === 'string',

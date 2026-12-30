@@ -1,3 +1,7 @@
+import type { ChatMessage, Effect, Permission, Todo } from '@plugins/sdk'
+
+export type { Effect, Permission }
+
 export interface Provider {
   id: string
   name: string
@@ -33,18 +37,11 @@ export interface Usage {
   completion: number
 }
 
-export type Effect = 'none' | 'read' | 'write' | 'exec' | 'network'
-
-export type Permission = 'auto' | 'manual' | 'plan'
-
 export interface AgentConfig {
+  /** The plugin mode that answers in this chat. */
+  mode: string
   root: string
   permission: Permission
-}
-
-export interface Todo {
-  text: string
-  status: 'pending' | 'active' | 'done'
 }
 
 export type RunItem =
@@ -98,6 +95,7 @@ export interface Message {
   attachments?: Attachment[]
 }
 
+/** `agent` chats are answered by a plugin's mode, named in `AgentConfig.mode`. */
 export type ChatMode = 'chat' | 'roleplay' | 'agent'
 
 export interface Conversation {
@@ -152,6 +150,9 @@ export interface ProjectFile {
   content: string
 }
 
+export const toCommand = (raw: string) =>
+  raw.trim().replace(/^\/+/, '').replace(/\s+/g, '-').toLowerCase() || 'prompt'
+
 export interface SavedPrompt {
   id: string
   command: string
@@ -159,6 +160,12 @@ export interface SavedPrompt {
 }
 
 export const activeVariant = (m: Message): Variant => m.variants[m.active] ?? { content: '' }
+
+export const chatMessage = (m: Message): ChatMessage => ({
+  id: m.id,
+  role: m.role,
+  content: activeVariant(m).content,
+})
 
 export const newId = (): string => crypto.randomUUID()
 

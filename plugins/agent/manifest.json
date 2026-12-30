@@ -1,0 +1,31 @@
+{
+  "id": "simplellm.agent",
+  "name": "Agent",
+  "description": "Works on tasks in a folder: reads and edits files and runs commands.",
+  "publisher": "SimpleLLM",
+  "version": "1.0.0",
+  "host": "^1.1.0",
+  "permissions": ["model", "workspace:read", "workspace:write", "process:exec", "web"],
+  "main": "main.js",
+  "contributes": {
+    "modes": [{ "id": "agent", "label": "Agent", "folder": true }],
+    "settings": [
+      {
+        "key": "maxSteps",
+        "label": "Max steps",
+        "type": "number",
+        "default": 50,
+        "min": 1,
+        "max": 200
+      },
+      {
+        "key": "commandTimeout",
+        "label": "Command timeout (s)",
+        "type": "number",
+        "default": 120,
+        "min": 5,
+        "max": 3600
+      }
+    ]
+  }
+}

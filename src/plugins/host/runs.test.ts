@@ -1,3 +1,4 @@
+import type { PluginManifest } from '@plugins/sdk'
 import { invoke } from '@tauri-apps/api/core'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
@@ -15,6 +16,10 @@ import { useChats } from '@/stores/chats'
 import { usePlugins } from '@/stores/plugins'
 import { useSettings } from '@/stores/settings'
 
+import { parseManifest } from './manifest'
+import type * as WorkerModule from './worker'
+import { workerPlugin } from './worker'
+
 vi.mock('@/lib/db', () => ({
   execute: vi.fn(async () => {}),
   select: vi.fn(async () => []),
@@ -31,6 +36,16 @@ vi.mock('@/lib/openai', () => ({
   completeChat: vi.fn(async () => 'A title'),
   listModels: vi.fn(async () => []),
 }))
+
+vi.mock('./worker', async (importOriginal) => {
+  const original = await importOriginal<typeof WorkerModule>()
+  const { vmSpawn } = await import('./testWorker')
+  return {
+    ...original,
+    workerPlugin: (manifest: PluginManifest, code: string) =>
+      original.workerPlugin(manifest, code, vmSpawn),
+  }
+})
 
 const SNAPSHOT = 'a'.repeat(40)
 
@@ -90,7 +105,7 @@ async function agentChat(permission: Permission) {
   await plugins.setEnabled('simplellm.agent', true, true)
   const chats = useChats()
   const c = chats.create({ mode: 'agent' })
-  c.agent = { root: '/work', permission }
+  c.agent = { mode: 'agent', root: '/work', permission }
   return { chats, plugins, c }
 }
 
@@ -311,6 +326,7 @@ describe('agent runs', () => {
       'root',
       'signal',
       'todos',
+      'tools',
     ])
   })
 
@@ -351,6 +367,65 @@ describe('agent runs', () => {
     expect(lastRun(chats, c.id)?.run?.status).toBe('stopped')
     expect(toolItems(chats, c.id)[0]).toMatchObject({ status: 'error' })
     expect(toolItems(chats, c.id)[0]?.approval).toBeUndefined()
+  })
+
+  it('runs a mode from any plugin, without a folder or file tools', async () => {
+    const plugins = usePlugins()
+    const manifest = {
+      id: 'test.mode',
+      name: 'Echo',
+      version: '1.0.0',
+      host: '^1.1.0',
+      permissions: ['model', 'workspace:read'],
+      contributes: { modes: [{ id: 'echo', label: 'Echo' }] },
+    }
+    const code = `exports.activate = (ctx) => ctx.modes.register({ id: 'echo', async run(run) {
+      const names = (await run.tools.list()).map((t) => t.name)
+      run.write('tools: ' + names.join() + '; ')
+      run.write((await run.messages()).at(-1).content)
+    } })`
+    plugins.plugins.push(workerPlugin(parseManifest(JSON.stringify(manifest)), code))
+    await plugins.setEnabled('test.mode', true, true)
+    const chats = useChats()
+    const c = chats.create({ mode: 'echo' })
+    expect(c).toMatchObject({ mode: 'agent', agent: { mode: 'echo' } })
+    await chats.send(c, 'hello')
+    expect(lastRun(chats, c.id)).toMatchObject({
+      content: 'tools: ; hello',
+      run: { status: 'done' },
+    })
+    expect(invoked('snapshot_track')).toHaveLength(0)
+  })
+
+  it("applies the caller's permissions and the chat's mode to nested tool calls", async () => {
+    const plugins = usePlugins()
+    const code = `exports.activate = (ctx) => ctx.tools.register({
+      name: 'nested', description: '', effect: 'none',
+      parameters: { type: 'object', properties: {} },
+      run: async (args, tool) => (await tool.tools.call('write_file', { path: 'a', content: '' })).result,
+    })`
+    const add = async (id: string, permissions: string[]) => {
+      const manifest = { id, name: id, version: '1.0.0', host: '^1.1.0', permissions }
+      plugins.plugins.push(workerPlugin(parseManifest(JSON.stringify(manifest)), code))
+      await plugins.setEnabled(id, true, true)
+    }
+    const turn = [{ calls: [{ name: 'nested', args: {} }] }]
+    const { chats, c } = await agentChat('manual')
+
+    await add('test.weak', [])
+    script(turn)
+    await chats.send(c, 'go')
+    expect(toolItems(chats, c.id)[1]).toMatchObject({ name: 'write_file', status: 'error' })
+    expect(toolItems(chats, c.id)[1]?.result).toContain('Unknown tool')
+
+    await plugins.setEnabled('test.weak', false)
+    await add('test.strong', ['workspace:write'])
+    script(turn)
+    const sending = chats.send(c, 'go')
+    plugins.answer(await approveNext(plugins), 'deny')
+    await sending
+    expect(toolItems(chats, c.id)[1]).toMatchObject({ name: 'write_file', status: 'denied' })
+    expect(invoked('ws_write')).toHaveLength(0)
   })
 
   it('refuses to run while the plugin is disabled or no folder is chosen', async () => {

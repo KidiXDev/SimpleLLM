@@ -1,16 +1,23 @@
 <script setup lang="ts">
 import { FolderOpenIcon, RotateCwIcon, Trash2Icon } from '@lucide/vue'
+import type { SettingSpec } from '@plugins/sdk'
 import { ref } from 'vue'
 import { toast } from 'vue-sonner'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { pickFolder } from '@/lib/files'
 import { reportError } from '@/lib/notify'
-import { PERMISSION_LABELS } from '@/plugins/host/manifest'
-import type { NumberSetting } from '@/plugins/sdk'
+import { PERMISSION_LABELS, settingValue } from '@/plugins/host/manifest'
 import { usePlugins } from '@/stores/plugins'
 
 import PluginAccessDialog from './PluginAccessDialog.vue'
@@ -40,11 +47,10 @@ async function reload(id: string) {
   toast(plugins.failures[id] ? 'Reload failed' : 'Plugin reloaded')
 }
 
-function saveSetting(id: string, spec: NumberSetting, raw: string) {
-  const value = Math.round(Number(raw))
-  if (Number.isFinite(value) && value >= spec.min && value <= spec.max) {
-    plugins.saveSetting(id, spec.key, value).catch(reportError)
-  }
+function saveSetting(id: string, spec: SettingSpec, raw: unknown) {
+  const value = spec.type === 'number' ? Math.round(Number(raw)) : raw
+  const valid = settingValue(spec, value)
+  if (valid === value) plugins.saveSetting(id, spec.key, valid).catch(reportError)
 }
 </script>
 
@@ -114,12 +120,38 @@ function saveSetting(id: string, spec: NumberSetting, raw: string) {
         class="flex items-center justify-between gap-4 px-4 py-3.5"
       >
         <span class="text-sm font-medium">{{ s.label }}</span>
+        <Switch
+          v-if="s.type === 'boolean'"
+          :model-value="plugins.setting(m.id, s.key) === true"
+          @update:model-value="saveSetting(m.id, s, $event)"
+        />
+        <Select
+          v-else-if="s.type === 'select'"
+          :model-value="String(plugins.setting(m.id, s.key))"
+          @update:model-value="saveSetting(m.id, s, $event)"
+        >
+          <SelectTrigger size="sm" class="w-48" :aria-label="s.label"
+            ><SelectValue
+          /></SelectTrigger>
+          <SelectContent>
+            <SelectItem v-for="o in s.options" :key="o.value" :value="o.value">
+              {{ o.label }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
         <Input
+          v-else-if="s.type === 'number'"
           type="number"
           class="w-28"
           :min="s.min"
           :max="s.max"
-          :model-value="plugins.setting(m.id, s.key)"
+          :model-value="Number(plugins.setting(m.id, s.key))"
+          @change="saveSetting(m.id, s, ($event.target as HTMLInputElement).value)"
+        />
+        <Input
+          v-else
+          class="w-48"
+          :model-value="String(plugins.setting(m.id, s.key))"
           @change="saveSetting(m.id, s, ($event.target as HTMLInputElement).value)"
         />
       </label>

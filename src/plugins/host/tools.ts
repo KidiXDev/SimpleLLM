@@ -1,8 +1,8 @@
+import type { FileList, ToolContext, ToolSpec } from '@plugins/sdk'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { fetch } from '@tauri-apps/plugin-http'
 
 import { runTool, WEB_SEARCH, type WebSearchConfig } from '@/lib/tools'
-import type { ToolContext, ToolSpec } from '@/plugins/sdk'
 
 import { isSensitive, replaceText } from './edit'
 import type { PermissionRequest } from './policy'
@@ -32,11 +32,6 @@ interface Stamp {
   mtime: number
 }
 
-interface Listing {
-  entries: string[]
-  truncated: boolean
-}
-
 interface GrepResult {
   matches: { path: string; line: number; text: string }[]
   truncated: boolean
@@ -48,6 +43,7 @@ interface Exit {
 }
 
 const DEFAULT_READ_LINES = 2000
+const MAX_LIST_DEPTH = 6
 const MAX_LINE_CHARS = 2000
 const MAX_COMMAND_OUTPUT = 30_000
 const TRUNCATED = '\n[Truncated. Narrow the search.]'
@@ -68,8 +64,59 @@ export function normPath(root: string, path: string): string {
 
 export const readText = (root: string, path: string) => invoke<FileText>('ws_read', { root, path })
 
-const writeText = (root: string, path: string, content: string, expectedMtime: number) =>
+export const writeText = (root: string, path: string, content: string, expectedMtime: number) =>
   invoke<Stamp>('ws_write', { root, path, content, expectedMtime })
+
+export const listFiles = (root: string, path: string, depth: number) =>
+  invoke<FileList>('ws_list', { root, path, depth: Math.min(depth, MAX_LIST_DEPTH) })
+
+export const globFiles = (root: string, pattern: string) =>
+  invoke<FileList>('ws_glob', { root, pattern })
+
+/** Matches in secrets such as .env files are left out. */
+export async function grepFiles(root: string, pattern: string, glob: string): Promise<GrepResult> {
+  const found = await invoke<GrepResult>('ws_grep', { root, pattern, glob: glob || null })
+  return { ...found, matches: found.matches.filter((m) => !isSensitive(m.path)) }
+}
+
+interface CommandRequest {
+  id: string
+  root: string
+  command: string
+  timeout: number
+  signal: AbortSignal
+  onOutput?: (chunk: string) => void
+}
+
+/** Runs a shell command and stops it when `signal` aborts. */
+export async function runCommand({ signal, onOutput, ...request }: CommandRequest) {
+  let output = ''
+  const channel = new Channel<string>((chunk) => {
+    output += chunk
+    onOutput?.(chunk)
+  })
+  const kill = () => void invoke('proc_kill', { id: request.id })
+  signal.throwIfAborted()
+  signal.addEventListener('abort', kill, { once: true })
+  try {
+    const exit = await invoke<Exit>('proc_run', { ...request, onOutput: channel })
+    signal.throwIfAborted()
+    return { ...exit, output }
+  } finally {
+    signal.removeEventListener('abort', kill)
+  }
+}
+
+export async function fetchText(address: string, init: RequestInit) {
+  const url = new URL(address)
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new Error('Only http and https URLs are supported')
+  }
+  const response = await fetch(url, init)
+  const size = Number(response.headers.get('content-length') ?? 0)
+  if (size > MAX_FETCH_BYTES) throw new Error('Response is larger than 5 MB')
+  return { response, body: await response.text() }
+}
 
 export function numbered(content: string, offset: number, limit: number): string {
   const lines = content.split('\n')
@@ -125,11 +172,7 @@ export const HOST_TOOLS: HostToolSpec[] = [
       },
     },
     async run(args, tc) {
-      const listing = await invoke<Listing>('ws_list', {
-        root: tc.root,
-        path: str(args['path']) || '.',
-        depth: Math.min(int(args['depth'], 2), 6),
-      })
+      const listing = await listFiles(tc.root, str(args['path']) || '.', int(args['depth'], 2))
       if (!listing.entries.length) return '[Empty folder]'
       return listing.entries.join('\n') + (listing.truncated ? TRUNCATED : '')
     },
@@ -164,10 +207,7 @@ export const HOST_TOOLS: HostToolSpec[] = [
       required: ['pattern'],
     },
     async run(args, tc) {
-      const listing = await invoke<Listing>('ws_glob', {
-        root: tc.root,
-        pattern: str(args['pattern']),
-      })
+      const listing = await globFiles(tc.root, str(args['pattern']))
       if (!listing.entries.length) return '[No files]'
       return listing.entries.join('\n') + (listing.truncated ? TRUNCATED : '')
     },
@@ -185,14 +225,9 @@ export const HOST_TOOLS: HostToolSpec[] = [
       required: ['pattern'],
     },
     async run(args, tc) {
-      const found = await invoke<GrepResult>('ws_grep', {
-        root: tc.root,
-        pattern: str(args['pattern']),
-        glob: str(args['glob']) || null,
-      })
-      const matches = found.matches.filter((m) => !isSensitive(m.path))
-      if (!matches.length) return '[No matches]'
-      const lines = matches.map((m) => `${m.path}:${m.line}: ${m.text}`)
+      const found = await grepFiles(tc.root, str(args['pattern']), str(args['glob']))
+      if (!found.matches.length) return '[No matches]'
+      const lines = found.matches.map((m) => `${m.path}:${m.line}: ${m.text}`)
       return lines.join('\n') + (found.truncated ? TRUNCATED : '')
     },
   },
@@ -275,31 +310,20 @@ export const HOST_TOOLS: HostToolSpec[] = [
       return requests
     },
     async run(args, tc) {
-      let output = ''
-      const channel = new Channel<string>((chunk) => {
-        output += chunk
-        tc.output(chunk)
+      const { output, code, timedOut } = await runCommand({
+        id: tc.callId,
+        root: tc.root,
+        command: str(args['command']),
+        timeout: Math.min(int(args['timeout'], tc.timeout), tc.timeout),
+        signal: tc.signal,
+        onOutput: (chunk) => tc.output(chunk),
       })
-      const kill = () => void invoke('proc_kill', { id: tc.callId })
-      tc.signal.addEventListener('abort', kill, { once: true })
-      try {
-        const exit = await invoke<Exit>('proc_run', {
-          id: tc.callId,
-          root: tc.root,
-          command: str(args['command']),
-          timeout: Math.min(int(args['timeout'], tc.timeout), tc.timeout),
-          onOutput: channel,
-        })
-        tc.signal.throwIfAborted()
-        const tail =
-          output.length > MAX_COMMAND_OUTPUT
-            ? `[Showing the last ${MAX_COMMAND_OUTPUT} characters]\n${output.slice(-MAX_COMMAND_OUTPUT)}`
-            : output
-        const status = exit.timedOut ? 'Timed out' : `Exit code ${exit.code ?? 'unknown'}`
-        return `${tail}${tail && !tail.endsWith('\n') ? '\n' : ''}[${status}]`
-      } finally {
-        tc.signal.removeEventListener('abort', kill)
-      }
+      const tail =
+        output.length > MAX_COMMAND_OUTPUT
+          ? `[Showing the last ${MAX_COMMAND_OUTPUT} characters]\n${output.slice(-MAX_COMMAND_OUTPUT)}`
+          : output
+      const status = timedOut ? 'Timed out' : `Exit code ${code ?? 'unknown'}`
+      return `${tail}${tail && !tail.endsWith('\n') ? '\n' : ''}[${status}]`
     },
   },
   {
@@ -335,16 +359,9 @@ export const HOST_TOOLS: HostToolSpec[] = [
       return [{ kind: 'web', rule: host && `web:${host}`, reason: host && `Fetch from ${host}` }]
     },
     async run(args, tc) {
-      const url = new URL(str(args['url']))
-      if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-        throw new Error('Only http and https URLs are supported')
-      }
-      const res = await fetch(url, { signal: tc.signal })
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const size = Number(res.headers.get('content-length') ?? 0)
-      if (size > MAX_FETCH_BYTES) throw new Error('Response is larger than 5 MB')
-      const body = await res.text()
-      const type = res.headers.get('content-type') ?? ''
+      const { response, body } = await fetchText(str(args['url']), { signal: tc.signal })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      const type = response.headers.get('content-type') ?? ''
       return type.includes('html') ? htmlToText(body) : body
     },
   },

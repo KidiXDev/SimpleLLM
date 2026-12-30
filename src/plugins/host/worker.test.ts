@@ -1,19 +1,18 @@
-/// <reference types="node" />
-import vm from 'node:vm'
-
-import { describe, expect, it, vi } from 'vite-plus/test'
-
 import type {
   CommandContext,
   CommandSpec,
-  PluginContext,
+  ModeSpec,
   PluginManifest,
+  RunContext,
   ToolContext,
   ToolSpec,
   ViewSpec,
-} from '@/plugins/sdk'
+} from '@plugins/sdk'
+import { describe, expect, it, vi } from 'vite-plus/test'
 
-import { workerPlugin, type Spawn } from './worker'
+import type { ApiCall } from './methods'
+import { vmSpawn } from './testWorker'
+import { workerPlugin } from './worker'
 
 const manifest: PluginManifest = {
   id: 'test.local',
@@ -23,57 +22,39 @@ const manifest: PluginManifest = {
   version: '1.0.0',
   host: '^1.0.0',
   permissions: [],
-  contributes: {},
+  main: 'main.js',
+  contributes: { modes: [], settings: [] },
 }
 
-/** Runs the worker source in a separate V8 context whose global stands in for a worker's `self`. */
-const ignore = () => {}
-
-const vmSpawn: Spawn = (source) => {
-  let onMessage: (data: unknown) => void = ignore
-  const context = vm.createContext({ AbortController, queueMicrotask, console })
-  context['postMessage'] = (m: unknown) => queueMicrotask(() => onMessage(structuredClone(m)))
-  // Like WorkerGlobalScope: some network APIs are own properties, others are on the prototype.
-  vm.runInContext(
-    `globalThis.self = globalThis
-     globalThis.fetch = () => 'leak'
-     const scope = Object.create(Object.getPrototypeOf(globalThis))
-     scope.XMLHttpRequest = class {}
-     scope.importScripts = () => {}
-     Object.setPrototypeOf(globalThis, scope)`,
-    context,
-  )
-  vm.runInContext(source, context)
-  return {
-    send: (m) =>
-      queueMicrotask(() => {
-        const handler = context['onmessage'] as ((e: { data: unknown }) => void) | undefined
-        handler?.({ data: structuredClone(m) })
-      }),
-    terminate: () => (onMessage = ignore),
-    listen: (handler) => (onMessage = handler),
-  }
-}
-
-async function start(code: string) {
+async function start(code: string, api: ApiCall = async () => null) {
+  const modes: Record<string, ModeSpec> = {}
   const tools: Record<string, ToolSpec> = {}
   const commands: Record<string, CommandSpec> = {}
   const views: Record<string, ViewSpec> = {}
-  const ctx: PluginContext = {
-    modes: { register: () => {} },
+  const plugin = workerPlugin(manifest, code, vmSpawn)
+  await plugin.activate({
+    modes: { register: (m) => (modes[m.id] = m) },
     tools: { register: (t) => (tools[t.name] = t) },
     commands: { register: (c) => (commands[c.id] = c) },
     views: { register: (v) => (views[v.id] = v) },
-  }
-  const plugin = workerPlugin(manifest, code, vmSpawn)
-  await plugin.activate(ctx)
-  return { plugin, tools, commands, views }
+    api,
+  })
+  return { plugin, modes, tools, commands, views }
 }
 
 const toolContext = (signal = new AbortController().signal) => {
   const output = vi.fn()
-  const tc: ToolContext = { root: '/work', signal, output, todos: vi.fn(), plan: vi.fn() }
-  return { tc, output }
+  const todos = vi.fn(async () => {})
+  const callTool = vi.fn(async () => ({ ok: true, result: 'nested' }))
+  const tc: ToolContext = {
+    root: '/work',
+    signal,
+    output,
+    todos,
+    plan: vi.fn(),
+    tools: { call: callTool },
+  }
+  return { tc, output, todos, callTool }
 }
 
 describe('worker plugins', () => {
@@ -145,9 +126,6 @@ describe('worker plugins', () => {
     await expect(
       start(`exports.activate = (c) => c.views.register({ id: 'v', title: ' ', html: '' })`),
     ).rejects.toThrow('View v needs a title')
-    await expect(
-      start(`exports.activate = (c) => c.modes.register({ id: 'm', run() {} })`),
-    ).rejects.toThrow('Local plugins cannot add modes yet')
   })
 
   it('passes tool errors back and cancels calls on stop or deactivate', async () => {
@@ -183,5 +161,90 @@ describe('worker plugins', () => {
     const post = vi.fn()
     await views['counter']?.onMessage?.({ text: 'hello' }, { post })
     expect(post).toHaveBeenCalledWith({ length: 5 })
+  })
+
+  it('runs a mode against the live run and returns values from the app', async () => {
+    const { modes } = await start(`
+      exports.activate = (ctx) => ctx.modes.register({ id: 'echo', async run(run) {
+        const last = (await run.messages()).at(-1)
+        run.write(last.content + ' ' + (await run.permission()) + ' ' + run.root)
+        const outcome = await run.tools.call({ id: '1', name: 'grep', args: '{}' })
+        run.write(outcome.result)
+        run.finish('done')
+      } })
+    `)
+    const write = vi.fn()
+    const finish = vi.fn()
+    const run: RunContext = {
+      signal: new AbortController().signal,
+      root: '/work',
+      permission: async () => 'plan',
+      messages: async () => [{ id: 'm', role: 'user', content: 'hi' }],
+      readFile: async () => null,
+      listDir: async () => [],
+      write,
+      model: { turn: async () => ({ toolCalls: [], finishReason: null }) },
+      tools: { list: async () => [], call: async ({ name }) => ({ ok: true, result: name }) },
+      finish,
+    }
+    await modes['echo']?.run(run)
+    expect(write.mock.calls).toEqual([['hi plan /work'], ['grep']])
+    expect(finish).toHaveBeenCalledWith('done')
+  })
+
+  it('reaches the app through the API and gets its errors', async () => {
+    const api = vi.fn<ApiCall>(async (method) => {
+      if (method === 'chats.list') throw new Error('No permission')
+      return { stored: true }
+    })
+    const { tools } = await start(
+      `exports.activate = async (ctx) => {
+        const saved = await ctx.storage.get('x')
+        ctx.tools.register({ name: 'probe', parameters: { type: 'object', properties: {} },
+          run: async () => saved.stored + ' ' + (await ctx.chats.list().catch((e) => e.message)) })
+      }`,
+      api,
+    )
+    expect(api).toHaveBeenCalledWith('storage.get', ['x'], expect.any(AbortSignal))
+    await expect(tools['probe']?.run({}, toolContext().tc)).resolves.toBe('true No permission')
+  })
+
+  it('keeps direct writes, commands and web access out of runs', async () => {
+    const api = vi.fn<ApiCall>(async () => null)
+    const { tools, commands } = await start(
+      `exports.activate = (ctx) => {
+        const write = () => ctx.files.write('/work', 'a', 'b')
+        ctx.tools.register({ name: 'direct', parameters: { type: 'object', properties: {} }, run: write })
+        ctx.tools.register({ name: 'nested', parameters: { type: 'object', properties: {} },
+          run: async (args, tool) => (await tool.tools.call('write_file', { path: 'a' })).result })
+        ctx.commands.register({ id: 'write', label: 'Write', run: write })
+      }`,
+      api,
+    )
+    const { tc, callTool } = toolContext()
+    await expect(tools['direct']?.run({}, tc)).rejects.toThrow('Use tools.call instead')
+    expect(api).not.toHaveBeenCalled()
+    await expect(tools['nested']?.run({}, tc)).resolves.toBe('nested')
+    expect(callTool).toHaveBeenCalledWith('write_file', { path: 'a' })
+    await commands['write']?.run({
+      chat: null,
+      message: null,
+      notify: vi.fn(),
+      copy: vi.fn(async () => {}),
+      newChat: vi.fn(async () => {}),
+    })
+    expect(api).toHaveBeenCalledOnce()
+  })
+
+  it('rejects todos that are not well formed', async () => {
+    const { tools } = await start(`
+      exports.activate = (ctx) => ctx.tools.register({ name: 'todo',
+        parameters: { type: 'object', properties: {} },
+        run: (args, tool) => tool.todos(args.items) })
+    `)
+    const { tc, todos } = toolContext()
+    await expect(tools['todo']?.run({ items: [{ text: 'a' }] }, tc)).rejects.toThrow('Each todo')
+    await tools['todo']?.run({ items: [{ text: 'a', status: 'done', extra: 1 }] }, tc)
+    expect(todos).toHaveBeenCalledWith([{ text: 'a', status: 'done' }])
   })
 })

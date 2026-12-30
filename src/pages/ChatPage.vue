@@ -58,11 +58,6 @@ import { CHAT_WIDTHS, useSettings } from '@/stores/settings'
 
 const props = defineProps<{ id?: string }>()
 
-const MODES = [
-  { value: 'chat', label: 'Chat', icon: MessageSquareIcon },
-  { value: 'agent', label: 'Agent', icon: BotIcon },
-] as const
-
 const PERMISSIONS = [
   { value: 'auto', label: 'Auto' },
   { value: 'manual', label: 'Manual' },
@@ -116,22 +111,26 @@ const greeting = computed(() => {
 })
 
 const isAgent = computed(() => conversation.value?.mode === 'agent')
-const agentLocked = computed(() => isAgent.value && !plugins.agentEnabled)
-const agentPlugin = computed(() =>
-  plugins.plugins.find((p) => p.manifest.contributes.modes?.some((m) => m.id === 'agent')),
-)
+const modeId = computed(() => conversation.value?.agent?.mode ?? 'chat')
+const mode = computed(() => plugins.modeInfo(modeId.value))
+const modeLocked = computed(() => isAgent.value && !(modeId.value in plugins.modes))
+const modePlugin = computed(() => plugins.modePlugin(modeId.value)?.manifest)
+const modeOptions = computed(() => [
+  { value: 'chat', label: 'Chat', icon: MessageSquareIcon },
+  ...plugins.activeModes.map((m) => ({ value: m.id, label: m.label, icon: BotIcon })),
+])
 
 const approving = ref<string | null>(null)
 
-async function enableAgent() {
-  const id = agentPlugin.value?.manifest.id
+async function enableMode() {
+  const id = modePlugin.value?.id
   if (!id) return
   if (plugins.missing(id).length) approving.value = id
   else await plugins.setEnabled(id, true)
 }
 const showModes = computed(
   () =>
-    (plugins.agentEnabled || isAgent.value) &&
+    (plugins.activeModes.length > 0 || isAgent.value) &&
     !messages.value.length &&
     conversation.value?.mode !== 'roleplay',
 )
@@ -139,22 +138,23 @@ const folderName = computed(
   () => conversation.value?.agent?.root.split(/[\\/]/).findLast(Boolean) ?? '',
 )
 
-async function setMode(mode: 'chat' | 'agent') {
+async function setMode(next: string) {
   const c = conversation.value
   if (c) {
-    const agent = mode === 'agent' ? (c.agent ?? { root: '', permission: 'manual' }) : null
-    return chats.update(c, { mode, agent })
+    if (next === 'chat') return chats.update(c, { mode: 'chat', agent: null })
+    const { root = '', permission = 'manual' } = c.agent ?? {}
+    return chats.update(c, { mode: 'agent', agent: { mode: next, root, permission } })
   }
-  if (mode === 'chat') return
-  const created = chats.create({ mode })
+  if (next === 'chat') return
+  const created = chats.create({ mode: next })
   created.webSearch = draftWebSearch.value
   await router.push(`/c/${created.id}`)
 }
 
 async function chooseFolder(c: Conversation): Promise<boolean> {
-  const root = await pickFolder()
-  if (!root) return false
-  await chats.update(c, { agent: { permission: c.agent?.permission ?? 'manual', root } })
+  const root = c.agent && (await pickFolder())
+  if (!c.agent || !root) return false
+  await chats.update(c, { agent: { ...c.agent, root } })
   return true
 }
 
@@ -175,7 +175,7 @@ async function send(text: string, attachments: Attachment[]) {
     await router.push(`/c/${c.id}`)
   }
   try {
-    if (c.mode === 'agent' && !c.agent?.root && !(await chooseFolder(c))) return
+    if (mode.value?.folder && !c.agent?.root && !(await chooseFolder(c))) return
     if (!c.model && pickerModel.value) {
       await chats.update(c, { providerId: pickerProvider.value, model: pickerModel.value })
     }
@@ -213,8 +213,8 @@ const pickerModel = computed(() => {
       <ModelPicker :provider-id="pickerProvider" :model="pickerModel" @change="setModel" />
       <Segmented
         v-if="showModes"
-        :model-value="isAgent ? 'agent' : 'chat'"
-        :options="MODES"
+        :model-value="modeId"
+        :options="modeOptions"
         label="Mode"
         @update:model-value="setMode($event).catch(reportError)"
       />
@@ -322,12 +322,19 @@ const pickerModel = computed(() => {
         </div>
       </Transition>
       <div
-        v-if="agentLocked"
+        v-if="modeLocked"
         class="flex items-center justify-between gap-3 rounded-3xl border bg-card px-5 py-3"
       >
-        <span class="text-sm text-muted-foreground">Agent is off</span>
-        <Button size="sm" class="rounded-full" @click="enableAgent().catch(reportError)">
-          Enable Agent
+        <span class="text-sm text-muted-foreground">
+          {{ modePlugin ? `${mode?.label} is off` : `The plugin for "${modeId}" is not installed` }}
+        </span>
+        <Button
+          v-if="modePlugin"
+          size="sm"
+          class="rounded-full"
+          @click="enableMode().catch(reportError)"
+        >
+          Enable {{ mode?.label }}
         </Button>
       </div>
       <Composer
@@ -338,7 +345,7 @@ const pickerModel = computed(() => {
         :private="conversation?.private"
         :web-search="conversation?.webSearch ?? draftWebSearch"
         :placeholder="
-          isAgent
+          mode?.folder
             ? 'Describe a task'
             : character
               ? `Message ${character.card.data.name}`
@@ -349,7 +356,7 @@ const pickerModel = computed(() => {
         @stop="props.id && chats.stop(props.id)"
       >
         <template v-if="conversation?.agent" #controls>
-          <Tooltip>
+          <Tooltip v-if="mode?.folder">
             <TooltipTrigger as-child>
               <InputGroupButton
                 size="sm"

@@ -1,5 +1,5 @@
 {
-  "path": ["src"],
+  "path": ["src", "plugins"],
   "ignore": ["**/components/ui/**", "**/*.test.ts"],
   "minTokens": 50,
   "threshold": 0,

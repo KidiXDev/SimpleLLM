@@ -1,24 +1,24 @@
+import type {
+  CommandMenu,
+  CommandSpec,
+  ModeSpec,
+  PluginPermission,
+  SettingValue,
+  ViewSpec,
+} from '@plugins/sdk'
 import { invoke } from '@tauri-apps/api/core'
 import { defineStore } from 'pinia'
 import { computed, markRaw, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
 import { execute, select } from '@/lib/db'
-import { activeVariant, newId, type ChatMode, type Conversation, type Message } from '@/lib/types'
-import agent from '@/plugins/agent'
-import example from '@/plugins/example'
-import { compatible, parseManifest } from '@/plugins/host/manifest'
+import { errorText } from '@/lib/notify'
+import { newId, type Conversation } from '@/lib/types'
+import { chatSnapshot, createApi, storageKey } from '@/plugins/host/api'
+import { compatible, parseManifest, settingValue } from '@/plugins/host/manifest'
+import type { HostPlugin } from '@/plugins/host/methods'
 import { HOST_TOOLS, type HostToolSpec } from '@/plugins/host/tools'
 import { workerPlugin } from '@/plugins/host/worker'
-import type {
-  ChatSnapshot,
-  CommandMenu,
-  CommandSpec,
-  ModeSpec,
-  Plugin,
-  PluginPermission,
-  ViewSpec,
-} from '@/plugins/sdk'
 
 import { useChats } from './chats'
 
@@ -45,30 +45,30 @@ interface StateRow {
   granted_json: string
 }
 
-const BUILTIN: Plugin[] = [agent, example]
+const BUNDLED = import.meta.glob<string>('/plugins/*/{manifest.json,main.js}', {
+  eager: true,
+  query: '?raw',
+  import: 'default',
+})
 
-async function readLocal(path: string): Promise<Plugin> {
+/** The plugins in the repository's plugins folder. They run exactly like local ones. */
+const bundledPlugins = (): HostPlugin[] =>
+  Object.entries(BUNDLED)
+    .filter(([path]) => path.endsWith('/manifest.json'))
+    .map(([path, json]) => {
+      const manifest = parseManifest(json)
+      return workerPlugin(manifest, BUNDLED[path.replace('manifest.json', manifest.main)] ?? '')
+    })
+
+async function readLocal(path: string): Promise<HostPlugin> {
   const read = (file: string) =>
     invoke<{ content: string }>('ws_read', { root: path, path: file }).then((f) => f.content)
   const manifest = parseManifest(await read('manifest.json'))
   return workerPlugin(manifest, await read(manifest.main))
 }
 
-function snapshot(c: Conversation, messages: Message[]): ChatSnapshot {
-  return {
-    id: c.id,
-    title: c.title,
-    mode: c.mode,
-    messages: messages.map((m) => ({
-      id: m.id,
-      role: m.role,
-      content: activeVariant(m).content,
-    })),
-  }
-}
-
 export const usePlugins = defineStore('plugins', () => {
-  const plugins = ref<Plugin[]>(BUILTIN.map((p) => markRaw(p)))
+  const plugins = ref<HostPlugin[]>(bundledPlugins().map((p) => markRaw(p)))
   /** Folder of each local plugin, by plugin id. */
   const local = ref<Record<string, string>>({})
   const broken = ref<{ path: string; error: string }[]>([])
@@ -76,7 +76,7 @@ export const usePlugins = defineStore('plugins', () => {
   const granted = ref<Record<string, PluginPermission[]>>({})
   const active = ref<Record<string, boolean>>({})
   const failures = ref<Record<string, string>>({})
-  const config = ref<Record<string, Record<string, number>>>({})
+  const config = ref<Record<string, Record<string, SettingValue>>>({})
   const modes = ref<Record<string, Registered<ModeSpec>>>({})
   const tools = ref<Record<string, Registered<HostToolSpec>>>(
     Object.fromEntries(HOST_TOOLS.map((t) => [t.name, markRaw({ pluginId: HOST, spec: t })])),
@@ -87,7 +87,15 @@ export const usePlugins = defineStore('plugins', () => {
   const rules = ref<Record<string, string[]>>({})
 
   const byId = (id: string) => plugins.value.find((p) => p.manifest.id === id)
-  const agentEnabled = computed(() => 'agent' in modes.value)
+  const routing = { go: (_path: string): unknown => undefined }
+
+  /** The plugin that runs a mode, or one that would once it is turned on. */
+  const modePlugin = (mode: string) =>
+    byId(modes.value[mode]?.pluginId ?? '') ??
+    plugins.value.find((p) => p.manifest.contributes.modes.some((m) => m.id === mode))
+  const modeInfo = (mode: string) =>
+    modePlugin(mode)?.manifest.contributes.modes.find((m) => m.id === mode)
+  const activeModes = computed(() => Object.keys(modes.value).flatMap((id) => modeInfo(id) ?? []))
   const viewPages = computed(() =>
     Object.values(views.value).map(({ pluginId, spec }) => ({
       path: `/plugin/${pluginId}/${spec.id}`,
@@ -110,8 +118,8 @@ export const usePlugins = defineStore('plugins', () => {
     return 'failed'
   }
 
-  async function activate(plugin: Plugin) {
-    const pluginId = plugin.manifest.id
+  async function activate(plugin: HostPlugin) {
+    const { id: pluginId, contributes } = plugin.manifest
     const claim = <T>(registry: Record<string, Registered<T>>, key: string, spec: T) => {
       const owner = registry[key]?.pluginId
       if (owner && owner !== pluginId) throw new Error(`${key} is already registered by ${owner}`)
@@ -119,16 +127,28 @@ export const usePlugins = defineStore('plugins', () => {
     }
     try {
       await plugin.activate({
-        modes: { register: (spec) => claim(modes.value, spec.id, spec) },
+        modes: {
+          register(spec) {
+            if (!contributes.modes.some((m) => m.id === spec.id)) {
+              throw new Error(`Mode ${spec.id} is not listed in manifest.json`)
+            }
+            claim(modes.value, spec.id, spec)
+          },
+        },
         tools: { register: (spec) => claim(tools.value, spec.name, spec) },
         commands: { register: (spec) => claim(commands.value, `${pluginId}:${spec.id}`, spec) },
         views: { register: (spec) => claim(views.value, `${pluginId}:${spec.id}`, spec) },
+        api: createApi(plugin.manifest, {
+          setting: (key) => setting(pluginId, key),
+          createChat,
+          navigate: (path) => routing.go(path),
+        }),
       })
       active.value[pluginId] = true
       delete failures.value[pluginId]
     } catch (e) {
       deactivate(pluginId)
-      failures.value[pluginId] = e instanceof Error ? e.message : String(e)
+      failures.value[pluginId] = errorText(e)
       throw e
     }
   }
@@ -136,7 +156,9 @@ export const usePlugins = defineStore('plugins', () => {
   function deactivate(pluginId: string) {
     const stopped = Object.keys(modes.value).filter((id) => modes.value[id]?.pluginId === pluginId)
     const chats = useChats()
-    for (const c of chats.conversations) if (stopped.includes(c.mode)) chats.stop(c.id)
+    for (const c of chats.conversations) {
+      if (c.agent && stopped.includes(c.agent.mode)) chats.stop(c.id)
+    }
     for (const id of stopped) delete modes.value[id]
     const registries: Record<string, Registered<unknown>>[] = [
       tools.value,
@@ -153,7 +175,7 @@ export const usePlugins = defineStore('plugins', () => {
   }
 
   /** Starts a plugin that is enabled, compatible and approved; a failure is shown in Settings. */
-  async function start(plugin: Plugin) {
+  async function start(plugin: HostPlugin) {
     const id = plugin.manifest.id
     if (!enabled.value[id] || !compatible(plugin.manifest) || missing(id).length) return
     try {
@@ -163,7 +185,7 @@ export const usePlugins = defineStore('plugins', () => {
     }
   }
 
-  async function addPlugin(plugin: Plugin, path: string) {
+  async function addPlugin(plugin: HostPlugin, path: string) {
     const id = plugin.manifest.id
     if (byId(id)) throw new Error(`A plugin with the id ${id} is already installed`)
     plugins.value.push(markRaw(plugin))
@@ -175,7 +197,7 @@ export const usePlugins = defineStore('plugins', () => {
     const rows = await select<StateRow>('SELECT * FROM plugin_state')
     for (const r of rows) {
       enabled.value[r.id] = r.enabled === 1
-      config.value[r.id] = JSON.parse(r.settings_json) as Record<string, number>
+      config.value[r.id] = JSON.parse(r.settings_json) as Record<string, SettingValue>
       granted.value[r.id] = JSON.parse(r.granted_json) as PluginPermission[]
     }
     const folders = await select<{ path: string }>(
@@ -185,7 +207,7 @@ export const usePlugins = defineStore('plugins', () => {
       try {
         await addPlugin(await readLocal(path), path)
       } catch (e) {
-        broken.value.push({ path, error: e instanceof Error ? e.message : String(e) })
+        broken.value.push({ path, error: errorText(e) })
       }
     }
     for (const p of plugins.value) if (!local.value[p.manifest.id]) await start(p)
@@ -256,20 +278,20 @@ export const usePlugins = defineStore('plugins', () => {
       delete local.value[id]
       delete enabled.value[id]
       delete granted.value[id]
+      delete config.value[id]
       await execute('DELETE FROM plugin_state WHERE id = $1', [id])
+      await execute('DELETE FROM settings WHERE key = $1', [storageKey(id)])
     }
     broken.value = broken.value.filter((b) => b.path !== path)
     await execute('DELETE FROM local_plugins WHERE path = $1', [path])
   }
 
-  function setting(id: string, key: string): number {
-    const spec = byId(id)?.manifest.contributes.settings?.find((s) => s.key === key)
-    const value = config.value[id]?.[key]
-    if (!spec) return value ?? 0
-    return typeof value === 'number' ? Math.min(Math.max(value, spec.min), spec.max) : spec.default
+  function setting(id: string, key: string): SettingValue | undefined {
+    const spec = byId(id)?.manifest.contributes.settings.find((s) => s.key === key)
+    return spec && settingValue(spec, config.value[id]?.[key])
   }
 
-  async function saveSetting(id: string, key: string, value: number) {
+  async function saveSetting(id: string, key: string, value: SettingValue) {
     config.value[id] = { ...config.value[id], [key]: value }
     await saveState(id)
   }
@@ -280,26 +302,31 @@ export const usePlugins = defineStore('plugins', () => {
       .map(([key, { spec }]) => ({ key, label: spec.label }))
   }
 
+  /** Creates a chat in 'chat' or a plugin's mode that is turned on. */
+  function createChat(options: Parameters<ReturnType<typeof useChats>['create']>[0] = {}) {
+    const { mode = 'chat' } = options
+    if (mode !== 'chat' && !Object.hasOwn(modes.value, mode))
+      throw new Error(`Unknown mode: ${mode}`)
+    return useChats().create(options)
+  }
+
   /** Runs a command; menu commands get the chat and message they were opened on. */
   async function runCommand(
     key: string,
-    navigate: (path: string) => unknown,
     target: { conversation?: Conversation; messageId?: string } = {},
   ) {
     const entry = commands.value[key]
     if (!entry) return
-    const chats = useChats()
     const readsChats = byId(entry.pluginId)?.manifest.permissions.includes('chats:read')
     const c = readsChats ? target.conversation : undefined
-    const chat = c ? snapshot(c, await chats.loadMessages(c.id)) : null
+    const chat = c ? chatSnapshot(c, await useChats().loadMessages(c.id)) : null
     await entry.spec.run({
       chat,
       message: chat?.messages.find((m) => m.id === target.messageId) ?? null,
       notify: (message) => void toast(message),
       copy: (text) => navigator.clipboard.writeText(text),
       newChat: async (mode) => {
-        if (mode !== 'chat' && !(mode in modes.value)) throw new Error(`Unknown mode: ${mode}`)
-        await navigate(`/c/${chats.create({ mode: mode as ChatMode }).id}`)
+        await routing.go(`/c/${createChat({ mode }).id}`)
       },
     })
   }
@@ -358,7 +385,10 @@ export const usePlugins = defineStore('plugins', () => {
     commands,
     views,
     pending,
-    agentEnabled,
+    activeModes,
+    modePlugin,
+    modeInfo,
+    setNavigator: (go: (path: string) => unknown) => void (routing.go = go),
     viewPages,
     byId,
     missing,

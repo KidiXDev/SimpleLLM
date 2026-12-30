@@ -83,7 +83,7 @@ const pluginCommands = computed(() => [
     id: key,
     label,
     icon: PuzzleIcon,
-    run: () => plugins.runCommand(key, go),
+    run: () => plugins.runCommand(key),
   })),
 ])
 

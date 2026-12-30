@@ -1,0 +1,10 @@
+{
+  "id": "simplellm.example",
+  "name": "Clock",
+  "description": "Example plugin. Adds a current time tool for agents and a command.",
+  "publisher": "SimpleLLM",
+  "version": "1.0.0",
+  "host": "^1.0.0",
+  "permissions": [],
+  "main": "main.js"
+}

@@ -1,0 +1,327 @@
+// Public plugin API. Types only and free of app imports, so a plugin outside this repository can
+// copy this file for editor support. Everything passed to or from the app must be JSON data.
+
+export type PluginPermission =
+  | 'model'
+  | 'chats:read'
+  | 'chats:write'
+  | 'library:read'
+  | 'library:write'
+  | 'workspace:read'
+  | 'workspace:write'
+  | 'process:exec'
+  | 'web'
+
+export type Effect = 'none' | 'read' | 'write' | 'exec' | 'network'
+
+export type Permission = 'auto' | 'manual' | 'plan'
+
+export interface Todo {
+  text: string
+  status: 'pending' | 'active' | 'done'
+}
+
+export type SettingValue = string | number | boolean
+
+export type SettingSpec = { key: string; label: string } & (
+  | { type: 'number'; default: number; min: number; max: number }
+  | { type: 'text'; default: string }
+  | { type: 'boolean'; default: boolean }
+  | { type: 'select'; default: string; options: { value: string; label: string }[] }
+)
+
+export interface ModeInfo {
+  id: string
+  label: string
+  /** The mode works in a folder the user chooses. Without it, file and command tools are not offered. */
+  folder: boolean
+}
+
+export interface PluginManifest {
+  id: string
+  name: string
+  description: string
+  publisher: string
+  version: string
+  /** Compatible host API range. */
+  host: string
+  permissions: PluginPermission[]
+  /** Entry file, relative to the plugin's folder. */
+  main: string
+  contributes: { modes: ModeInfo[]; settings: SettingSpec[] }
+}
+
+export interface JsonSchemaProperty {
+  type: 'string' | 'number' | 'integer' | 'boolean' | 'array' | 'object'
+  description?: string
+  enum?: string[]
+  items?: Record<string, unknown>
+  properties?: Record<string, unknown>
+}
+
+export interface JsonSchema {
+  type: 'object'
+  properties: Record<string, JsonSchemaProperty>
+  required?: string[]
+}
+
+export interface ToolOutcome {
+  ok: boolean
+  result: string
+}
+
+export interface ToolContext {
+  /** The chat's folder, or an empty string when its mode has none. */
+  root: string
+  signal: AbortSignal
+  output(chunk: string): void
+  todos(items: Todo[]): Promise<void>
+  plan(markdown: string): void
+  tools: {
+    /** Runs another tool with this plugin's permissions and the chat's permission mode. */
+    call(name: string, args: Record<string, unknown>): Promise<ToolOutcome>
+  }
+}
+
+export interface ToolSpec<C extends ToolContext = ToolContext> {
+  name: string
+  description: string
+  parameters: JsonSchema
+  effect: Effect
+  run(args: Record<string, unknown>, context: C): string | Promise<string>
+}
+
+export interface ToolCall {
+  id: string
+  name: string
+  /** JSON text, as the model wrote it. */
+  args: string
+}
+
+export interface ModelTurn {
+  toolCalls: ToolCall[]
+  finishReason: string | null
+}
+
+export interface ChatMessage {
+  id: string
+  role: 'user' | 'assistant'
+  content: string
+}
+
+export interface RunContext {
+  readonly signal: AbortSignal
+  /** The chat's folder, or an empty string when the mode has none. */
+  readonly root: string
+  /** The user can switch it while the run is going. */
+  permission(): Promise<Permission>
+  /** The chat up to and including the message this run answers. */
+  messages(): Promise<ChatMessage[]>
+  /** Returns null when the file cannot be read. */
+  readFile(path: string): Promise<string | null>
+  listDir(path: string, depth: number): Promise<string[]>
+  /** Adds text to the reply without asking a model. */
+  write(text: string): void
+  /** Streams one model reply into the chat, with the chat's history and earlier tool results. */
+  model: { turn(request: { system: string; tools: string[] }): Promise<ModelTurn> }
+  /** The host validates arguments, applies the permission mode and asks for approval. */
+  tools: {
+    list(): Promise<{ name: string; effect: Effect }[]>
+    call(call: ToolCall): Promise<ToolOutcome>
+  }
+  finish(status: 'done' | 'plan_ready'): void
+}
+
+export interface ModeSpec {
+  /** A mode declared in the manifest's `contributes.modes`. */
+  id: string
+  run(run: RunContext): void | Promise<void>
+}
+
+export interface ChatSnapshot {
+  id: string
+  title: string
+  mode: string
+  messages: ChatMessage[]
+}
+
+export interface CommandContext {
+  /** The chat a menu command was run on. Needs the chats:read permission. */
+  chat: ChatSnapshot | null
+  /** The message a message-menu command was run on. Needs the chats:read permission. */
+  message: ChatMessage | null
+  notify(message: string): void
+  copy(text: string): Promise<void>
+  /** Opens a new chat in 'chat' or a plugin's mode. */
+  newChat(mode: string): Promise<void>
+}
+
+export type CommandMenu = 'palette' | 'chat' | 'message'
+
+export interface CommandSpec {
+  id: string
+  label: string
+  /** Where the command appears. Defaults to the command palette. */
+  menus?: CommandMenu[]
+  run(context: CommandContext): void | Promise<void>
+}
+
+export interface ViewHandle {
+  /** Sends a message to the page, where `simplellm.onMessage` receives it. */
+  post(message: unknown): void
+}
+
+export interface ViewSpec {
+  id: string
+  title: string
+  /**
+   * The page, shown in a sandboxed frame without network or app access. Its scripts talk to the
+   * plugin with `simplellm.post(message)` and `simplellm.onMessage(handler)`.
+   */
+  html: string
+  onMessage?(message: unknown, view: ViewHandle): void | Promise<void>
+}
+
+export interface ChatInfo {
+  id: string
+  title: string
+  mode: string
+  folder: string | null
+  projectId: string | null
+  pinned: boolean
+  archived: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+export interface LibraryItems {
+  prompts: { id: string; command: string; content: string }
+  personas: { id: string; name: string; description: string }
+  projects: { id: string; name: string; instructions: string }
+  workspaces: { id: string; name: string; systemPrompt: string }
+  /** `card` is a character card in the V3 format; V1 and V2 cards are converted when saved. */
+  characters: { id: string; card: unknown }
+}
+
+export type LibraryKind = keyof LibraryItems
+
+export interface FileList {
+  entries: string[]
+  truncated: boolean
+}
+
+export interface PluginContext {
+  /** Contributions. Register them before `activate` finishes. */
+  modes: { register(mode: ModeSpec): void }
+  tools: { register(tool: ToolSpec): void }
+  commands: { register(command: CommandSpec): void }
+  views: { register(view: ViewSpec): void }
+
+  /** Saved chats. Private chats are never included. */
+  chats: {
+    list(): Promise<ChatInfo[]>
+    get(id: string): Promise<ChatSnapshot | null>
+    /** Returns the new chat's id. `folder` must be one this plugin can use, see `files`. */
+    create(options?: {
+      mode?: string
+      title?: string
+      folder?: string
+      projectId?: string
+      workspaceId?: string
+      characterId?: string
+    }): Promise<string>
+    /** Sends a message as the user and resolves with the reply. */
+    send(id: string, text: string): Promise<string>
+    update(
+      id: string,
+      patch: {
+        title?: string
+        systemPrompt?: string
+        pinned?: boolean
+        archived?: boolean
+        webSearch?: boolean
+        projectId?: string | null
+      },
+    ): Promise<void>
+    stop(id: string): Promise<void>
+    remove(id: string): Promise<void>
+  }
+
+  /** The user's providers. Addresses and API keys are never exposed. */
+  models: {
+    list(): Promise<{ providerId: string; provider: string; models: string[] }[]>
+    /** Uses the user's default provider and model unless given. */
+    complete(request: {
+      messages: { role: 'system' | 'user' | 'assistant'; content: string }[]
+      providerId?: string
+      model?: string
+      temperature?: number
+      maxTokens?: number
+    }): Promise<string>
+  }
+
+  library: {
+    list<K extends LibraryKind>(kind: K): Promise<LibraryItems[K][]>
+    /** Adds an item, or changes the given fields of the one with `id`. Returns its id. */
+    save<K extends LibraryKind>(kind: K, item: Partial<LibraryItems[K]>): Promise<string>
+    remove(kind: LibraryKind, id: string): Promise<void>
+  }
+
+  /** Files in a chat's folder or one the user picked for this plugin; `path` is relative to `root`. */
+  files: {
+    /** Returns null when the user cancels. */
+    pickFolder(): Promise<string | null>
+    read(root: string, path: string): Promise<string>
+    write(root: string, path: string, content: string): Promise<void>
+    list(root: string, path?: string, depth?: number): Promise<FileList>
+    glob(root: string, pattern: string): Promise<FileList>
+    grep(
+      root: string,
+      pattern: string,
+      glob?: string,
+    ): Promise<{ matches: { path: string; line: number; text: string }[]; truncated: boolean }>
+  }
+
+  process: {
+    /** Runs a shell command in `root`. `timeout` is in seconds. */
+    run(
+      root: string,
+      command: string,
+      options?: { timeout?: number },
+    ): Promise<{ output: string; code: number | null; timedOut: boolean }>
+  }
+
+  web: {
+    fetch(
+      url: string,
+      options?: { method?: string; headers?: Record<string, string>; body?: string },
+    ): Promise<{ status: number; headers: Record<string, string>; body: string }>
+    search(
+      query: string,
+    ): Promise<{ url: string; title: string; description: string; markdown?: string }[]>
+  }
+
+  /** This plugin's own data, kept until the plugin is removed. */
+  storage: {
+    get(key: string): Promise<unknown>
+    set(key: string, value: unknown): Promise<void>
+    remove(key: string): Promise<void>
+    keys(): Promise<string[]>
+  }
+
+  /** This plugin's settings, as declared in `contributes.settings`. */
+  settings: { get(key: string): Promise<SettingValue> }
+
+  ui: {
+    notify(message: string): Promise<void>
+    copy(text: string): Promise<void>
+    openChat(id: string): Promise<void>
+    /** Opens one of this plugin's views. */
+    openView(id: string): Promise<void>
+  }
+}
+
+/** What a plugin's entry file exports. */
+export interface Plugin {
+  activate(context: PluginContext): void | Promise<void>
+}

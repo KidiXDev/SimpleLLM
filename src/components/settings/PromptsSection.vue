@@ -5,13 +5,10 @@ import { Button } from '@/components/ui/button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { Textarea } from '@/components/ui/textarea'
 import { reportError } from '@/lib/notify'
-import { newId, type SavedPrompt } from '@/lib/types'
+import { newId, toCommand, type SavedPrompt } from '@/lib/types'
 import { useSettings } from '@/stores/settings'
 
 const settings = useSettings()
-
-const toCommand = (raw: string) =>
-  raw.trim().replace(/^\/+/, '').replace(/\s+/g, '-').toLowerCase() || 'prompt'
 
 const save = (p: SavedPrompt) => settings.savePrompt(p).catch(reportError)
 </script>

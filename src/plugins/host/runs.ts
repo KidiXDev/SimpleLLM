@@ -1,3 +1,11 @@
+import type {
+  PluginManifest,
+  PluginPermission,
+  RunContext,
+  ToolCall,
+  ToolContext,
+  ToolOutcome,
+} from '@plugins/sdk'
 import { invoke } from '@tauri-apps/api/core'
 
 import { errorText } from '@/lib/notify'
@@ -12,6 +20,7 @@ import {
 import { buildMessages, estimateTokens, fitToolResults, type PromptContext } from '@/lib/prompt'
 import { WEB_SEARCH } from '@/lib/tools'
 import {
+  chatMessage,
   newId,
   type AgentRun,
   type Conversation,
@@ -20,7 +29,6 @@ import {
   type ToolItem,
   type Variant,
 } from '@/lib/types'
-import type { RunContext, ToolCall, ToolContext, ToolOutcome } from '@/plugins/sdk'
 import { HOST, usePlugins } from '@/stores/plugins'
 import { useSettings } from '@/stores/settings'
 
@@ -31,7 +39,7 @@ import {
   validateArgs,
   type PermissionRequest,
 } from './policy'
-import { readText, type HostToolContext, type HostToolSpec } from './tools'
+import { listFiles, readText, type HostToolContext, type HostToolSpec } from './tools'
 
 export interface RunInput {
   conversation: Conversation
@@ -78,6 +86,8 @@ const cap = (text: string) =>
     ? `${text.slice(0, MAX_RESULT_CHARS)}\n[Truncated at ${MAX_RESULT_CHARS} characters]`
     : text
 
+const FOLDER_EFFECTS = new Set<Effect>(['read', 'write', 'exec'])
+
 const EFFECT_REQUESTS: Record<Effect, PermissionRequest[]> = {
   none: [],
   read: [{ kind: 'read' }],
@@ -121,13 +131,16 @@ export async function runMode(input: RunInput): Promise<void> {
   const plugins = usePlugins()
   const settings = useSettings()
   const { conversation: c, variant, signal } = input
-  const mode = plugins.modes[c.mode]
-  if (!mode) throw new Error('Enable Agent in Settings')
-  if (!c.agent?.root) throw new Error('Choose a folder first')
-  const manifest = plugins.byId(mode.pluginId)?.manifest
-  if (!manifest?.permissions.includes('model')) throw new Error('Plugin cannot use models')
+  const modeId = c.agent?.mode ?? ''
+  const mode = plugins.modes[modeId]
+  const modePlugin = mode && plugins.byId(mode.pluginId)
+  if (!modePlugin)
+    throw new Error(`Enable ${plugins.modeInfo(modeId)?.label ?? modeId} in Settings`)
+  const { manifest } = modePlugin
+  const folder = plugins.modeInfo(modeId)?.folder
+  if (folder && !c.agent?.root) throw new Error('Choose a folder first')
 
-  const { root } = c.agent
+  const root = (folder && c.agent?.root) || ''
   // chats.update replaces c.agent, and the user may switch modes mid-run.
   const permission = () => c.agent?.permission ?? 'manual'
   variant.run ??= { permission: permission(), status: 'running', items: [] }
@@ -136,8 +149,8 @@ export async function runMode(input: RunInput): Promise<void> {
   run.permission = permission()
 
   const search = c.webSearch ? await settings.webSearchConfig() : null
-  const maxSteps = Math.min(plugins.setting(mode.pluginId, 'maxSteps') || 50, HARD_STEP_LIMIT)
-  const timeout = plugins.setting(mode.pluginId, 'commandTimeout') || 120
+  const maxSteps = Math.min(Number(plugins.setting(manifest.id, 'maxSteps')) || 50, HARD_STEP_LIMIT)
+  const timeout = Number(plugins.setting(manifest.id, 'commandTimeout')) || 120
   const rules = await plugins.loadRules(c)
   const reads = new Map<string, number>()
   const recent: string[] = []
@@ -145,12 +158,19 @@ export async function runMode(input: RunInput): Promise<void> {
   let steps = 0
   let lastPrompt = 0
   let canCompact = true
-  await snapshot(c, root, run)
+  if (root) await snapshot(c, root, run)
 
-  const available = () =>
+  function requirePermission(needed: PluginPermission) {
+    if (!manifest.permissions.includes(needed)) {
+      throw new Error(`${manifest.name} needs the ${needed} permission`)
+    }
+  }
+
+  const available = (caller: PluginManifest) =>
     Object.values(plugins.tools).filter(({ pluginId, spec }) => {
-      // Host tools act for the mode's plugin; other tools need their own plugin's permission.
-      const owner = pluginId === HOST ? manifest : plugins.byId(pluginId)?.manifest
+      // Host tools act for the plugin that calls them; other tools need their own plugin's permission.
+      const owner = pluginId === HOST ? caller : plugins.byId(pluginId)?.manifest
+      if (!root && FOLDER_EFFECTS.has(spec.effect)) return false
       const needed = REQUIRED_PERMISSION[spec.effect]
       if (!owner || (needed && !owner.permissions.includes(needed))) return false
       if (spec.name === WEB_SEARCH && !search) return false
@@ -165,7 +185,8 @@ export async function runMode(input: RunInput): Promise<void> {
   }
 
   async function modelTurn(request: { system: string; tools: string[] }) {
-    const defs: ToolDef[] = available()
+    requirePermission('model')
+    const defs: ToolDef[] = available(manifest)
       .filter((t) => request.tools.includes(t.spec.name))
       .map(({ spec }) => ({
         type: 'function',
@@ -243,8 +264,11 @@ export async function runMode(input: RunInput): Promise<void> {
       : requests
   }
 
-  async function execute(item: ToolItem): Promise<{ status: ToolItem['status']; result: string }> {
-    const entry = available().find((t) => t.spec.name === item.name)
+  async function execute(
+    item: ToolItem,
+    caller: PluginManifest,
+  ): Promise<{ status: ToolItem['status']; result: string }> {
+    const entry = available(caller).find((t) => t.spec.name === item.name)
     if (!entry) return { status: 'error', result: errorResult(`Unknown tool: ${item.name}`) }
     const parsed = validateArgs(entry.spec.parameters, item.args)
     if ('error' in parsed) return { status: 'error', result: errorResult(parsed.error) }
@@ -276,8 +300,15 @@ export async function runMode(input: RunInput): Promise<void> {
         root,
         signal,
         output: (chunk) => (item.result = (item.result ?? '') + chunk),
-        todos: (list) => (run.todos = list),
+        todos: async (list) => void (run.todos = list),
         plan: (markdown) => (run.plan = markdown),
+        tools: {
+          call: (name, args) =>
+            call(
+              { id: newId(), name, args: JSON.stringify(args) },
+              plugins.byId(entry.pluginId)?.manifest ?? caller,
+            ),
+        },
       }
       // Plugin tools get only the public context: no read tracking or search API key.
       const context =
@@ -290,13 +321,13 @@ export async function runMode(input: RunInput): Promise<void> {
     }
   }
 
-  async function call(toolCall: ToolCall): Promise<ToolOutcome> {
+  async function call(toolCall: ToolCall, caller: PluginManifest): Promise<ToolOutcome> {
     if (++steps > maxSteps) throw new Error(`Stopped after ${maxSteps} steps`)
     const effect = plugins.tools[toolCall.name]?.spec.effect ?? 'none'
     run.items.push({ ...toolCall, turn, type: 'tool', effect, status: 'running' })
     const item = run.items.at(-1) as ToolItem
     try {
-      const { status, result } = await execute(item)
+      const { status, result } = await execute(item, caller)
       item.status = status
       item.result = result
       return { ok: status === 'done', result }
@@ -312,25 +343,32 @@ export async function runMode(input: RunInput): Promise<void> {
 
   const rt: RunContext = {
     signal,
-    get permission() {
-      return permission()
-    },
     root,
-    setting: (key) => plugins.setting(mode.pluginId, key),
-    readFile: (path) =>
-      readText(root, path).then(
+    permission: async () => permission(),
+    messages: async () => input.history.map(chatMessage),
+    async readFile(path) {
+      requirePermission('workspace:read')
+      return readText(root, path).then(
         (f) => f.content,
         () => null,
-      ),
-    listDir: (path, depth) =>
-      invoke<{ entries: string[] }>('ws_list', { root, path, depth }).then(
+      )
+    },
+    async listDir(path, depth) {
+      requirePermission('workspace:read')
+      return listFiles(root, path, depth).then(
         (l) => l.entries,
         () => [],
-      ),
+      )
+    },
+    write(text) {
+      if (run.items.at(-1)?.type !== 'text') turn++
+      append(turn, { type: 'content', text })
+    },
     model: { turn: modelTurn },
     tools: {
-      list: () => available().map(({ spec }) => ({ name: spec.name, effect: spec.effect })),
-      call,
+      list: async () =>
+        available(manifest).map(({ spec }) => ({ name: spec.name, effect: spec.effect })),
+      call: (toolCall) => call(toolCall, manifest),
     },
     finish: (status) => void (run.status = status),
   }
@@ -344,7 +382,7 @@ export async function runMode(input: RunInput): Promise<void> {
   } finally {
     run.permission = permission()
     variant.content = finalText(run) || run.plan || ''
-    await collectChanges(c, root, run)
+    if (root) await collectChanges(c, root, run)
   }
 }
 

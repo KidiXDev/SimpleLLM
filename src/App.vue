@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 
 import AppSidebar from '@/components/AppSidebar.vue'
 import CommandPalette from '@/components/CommandPalette.vue'
@@ -21,6 +22,8 @@ const characters = useCharacters()
 const chats = useChats()
 const projects = useProjects()
 const plugins = usePlugins()
+const router = useRouter()
+plugins.setNavigator((path) => router.push(path))
 
 onMounted(async () => {
   try {
