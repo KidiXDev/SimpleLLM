@@ -206,6 +206,7 @@ describe('chats store', () => {
     const stream = vi.mocked(streamChat)
     stream.mockClear()
     vi.spyOn(useSettings(), 'webSearchConfig').mockResolvedValue({
+      provider: 'firecrawl',
       baseUrl: 'http://search',
       apiKey: 'key',
     })

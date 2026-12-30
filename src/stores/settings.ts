@@ -18,6 +18,7 @@ import {
 
 export type Mascot = 'pixel' | 'mochi'
 export type ChatWidth = 'narrow' | 'medium' | 'wide'
+export type SearchProvider = WebSearchConfig['provider']
 
 export const CHAT_WIDTHS = [
   { value: 'narrow', label: 'Narrow', className: 'max-w-2xl' },
@@ -29,6 +30,7 @@ export interface Prefs {
   defaultProviderId: string | null
   defaultModel: string | null
   defaultPersonaId: string | null
+  searchProvider: SearchProvider
   firecrawlUrl: string
   mascot: Mascot
   chatWidth: ChatWidth
@@ -39,6 +41,7 @@ const DEFAULT_PREFS: Prefs = {
   defaultProviderId: null,
   defaultModel: null,
   defaultPersonaId: null,
+  searchProvider: 'firecrawl',
   firecrawlUrl: 'https://api.firecrawl.dev',
   mascot: 'mochi',
   chatWidth: 'medium',
@@ -75,6 +78,9 @@ export const useSettings = defineStore('settings', () => {
   const prompts = ref<SavedPrompt[]>([])
   const prefs = ref<Prefs>({ ...DEFAULT_PREFS })
   const hasFirecrawlKey = ref(false)
+  const canSearch = computed(
+    () => prefs.value.searchProvider === 'searxng' || hasFirecrawlKey.value,
+  )
 
   const providerById = (id: string | null) => providers.value.find((p) => p.id === id)
   const personaById = (id: string | null) => personas.value.find((p) => p.id === id)
@@ -192,8 +198,9 @@ export const useSettings = defineStore('settings', () => {
   }
 
   async function webSearchConfig(): Promise<WebSearchConfig | null> {
+    if (prefs.value.searchProvider === 'searxng') return { provider: 'searxng' }
     const apiKey = await getSecret(FIRECRAWL_KEY)
-    return apiKey ? { baseUrl: prefs.value.firecrawlUrl, apiKey } : null
+    return apiKey ? { provider: 'firecrawl', baseUrl: prefs.value.firecrawlUrl, apiKey } : null
   }
 
   async function savePersona(persona: Persona) {
@@ -261,6 +268,7 @@ export const useSettings = defineStore('settings', () => {
     prompts,
     prefs,
     hasFirecrawlKey,
+    canSearch,
     defaultProvider,
     defaultModel,
     providerById,

@@ -214,7 +214,7 @@ const commands = computed<SlashCommand[]>(() => {
         ]
       : []),
     { name: 'new', detail: 'Start a new chat', run: newChat },
-    ...(settings.hasFirecrawlKey
+    ...(settings.canSearch
       ? [
           {
             name: 'search',
@@ -455,7 +455,7 @@ const pickerModel = computed(() => {
       <Composer
         v-else
         :running="running"
-        :can-search="settings.hasFirecrawlKey"
+        :can-search="settings.canSearch"
         :can-attach-images="canAttachImages"
         :private="conversation?.private"
         :commands="commands"

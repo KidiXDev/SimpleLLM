@@ -11,8 +11,8 @@ import { toast } from 'vue-sonner'
 import { normalizeCard } from '@/lib/cards/card'
 import { execute, getSetting } from '@/lib/db'
 import { pickFolder } from '@/lib/files'
-import { search } from '@/lib/firecrawl'
 import { completeChat } from '@/lib/openai'
+import { searchWeb } from '@/lib/tools'
 import {
   activeVariant,
   chatMessage,
@@ -21,6 +21,7 @@ import {
   type Conversation,
   type Message,
 } from '@/lib/types'
+import { fetchText } from '@/lib/web'
 import { getCharacterAvatar, useCharacters } from '@/stores/characters'
 import { useChats } from '@/stores/chats'
 import { useProjects } from '@/stores/projects'
@@ -29,15 +30,7 @@ import { useSettings } from '@/stores/settings'
 import { readJson, storageFile, storageKey, updateJson } from './data'
 import { isRecord, PERMISSION_LABELS } from './manifest'
 import { API_PERMISSIONS, type ApiCall, type ApiFunction, type ApiMethod } from './methods'
-import {
-  fetchText,
-  globFiles,
-  grepFiles,
-  listFiles,
-  readText,
-  runCommand,
-  writeText,
-} from './tools'
+import { globFiles, grepFiles, listFiles, readText, runCommand, writeText } from './tools'
 
 const MAX_NOTIFY_CHARS = 300
 const MAX_STORAGE_CHARS = 5_000_000
@@ -398,7 +391,7 @@ export function createApi(manifest: PluginManifest, host: ApiHost): ApiCall {
     'web.search': async (signal, query) => {
       const config = await settings.webSearchConfig()
       if (!config) throw new Error('Web search is not configured')
-      return search(config.baseUrl, config.apiKey, required(query, 'query'), signal)
+      return searchWeb(config, required(query, 'query'), signal)
     },
 
     'storage.get': async (_signal, key) => (await storage.data()).get(text(key, 'key')) ?? null,

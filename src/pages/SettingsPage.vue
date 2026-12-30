@@ -36,6 +36,7 @@ import ArchivedChats from '@/components/settings/ArchivedChats.vue'
 import PluginsSection from '@/components/settings/PluginsSection.vue'
 import PromptsSection from '@/components/settings/PromptsSection.vue'
 import ProviderDialog from '@/components/settings/ProviderDialog.vue'
+import SearxngRow from '@/components/settings/SearxngRow.vue'
 import WorkspacesSection from '@/components/settings/WorkspacesSection.vue'
 import {
   AlertDialog,
@@ -64,7 +65,7 @@ import { importChats } from '@/lib/exports'
 import { pickFiles, saveFile } from '@/lib/files'
 import { reportError } from '@/lib/notify'
 import { newId, providerModelIds, type Persona, type Provider } from '@/lib/types'
-import { CHAT_WIDTHS, useSettings, type Mascot } from '@/stores/settings'
+import { CHAT_WIDTHS, useSettings, type Mascot, type SearchProvider } from '@/stores/settings'
 
 const settings = useSettings()
 const router = useRouter()
@@ -84,6 +85,11 @@ const SECTIONS = [
 const MASCOTS: { value: Mascot; label: string }[] = [
   { value: 'mochi', label: 'Mochi' },
   { value: 'pixel', label: 'Pip' },
+]
+
+const SEARCH_PROVIDERS: { value: SearchProvider; label: string }[] = [
+  { value: 'firecrawl', label: 'Firecrawl' },
+  { value: 'searxng', label: 'SearXNG' },
 ]
 
 const THEMES = [
@@ -269,6 +275,7 @@ const restore = () => runRestore().catch(reportError)
               <header class="flex min-h-9 items-center gap-3">
                 <h2 class="text-xl font-semibold tracking-tight">Web search</h2>
                 <span
+                  v-if="settings.prefs.searchProvider === 'firecrawl'"
                   class="rounded-full px-2 py-0.5 text-[0.6875rem] font-medium"
                   :class="
                     settings.hasFirecrawlKey ? 'bg-primary/20' : 'bg-muted text-muted-foreground'
@@ -278,49 +285,69 @@ const restore = () => runRestore().catch(reportError)
                 </span>
               </header>
               <div class="divide-y rounded-2xl border bg-card">
-                <label class="flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:gap-4">
-                  <span class="text-sm font-medium sm:w-32">Firecrawl URL</span>
-                  <Input
-                    :model-value="settings.prefs.firecrawlUrl"
-                    class="flex-1"
-                    @change="
-                      settings
-                        .savePrefs({
-                          firecrawlUrl: ($event.target as HTMLInputElement).value.trim(),
-                        })
-                        .catch(reportError)
+                <div class="flex items-center justify-between gap-4 px-4 py-3.5">
+                  <span class="text-sm font-medium">Provider</span>
+                  <Segmented
+                    :model-value="settings.prefs.searchProvider"
+                    :options="SEARCH_PROVIDERS"
+                    label="Provider"
+                    @update:model-value="
+                      settings.savePrefs({ searchProvider: $event }).catch(reportError)
                     "
                   />
-                </label>
-                <form
-                  class="flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:gap-4"
-                  @submit.prevent="saveFirecrawl().catch(reportError)"
-                >
-                  <label for="fc-key" class="text-sm font-medium sm:w-32">API key</label>
-                  <div class="flex flex-1 gap-2">
+                </div>
+                <SearxngRow v-if="settings.prefs.searchProvider === 'searxng'" />
+                <template v-else>
+                  <label
+                    class="flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:gap-4"
+                  >
+                    <span class="text-sm font-medium sm:w-32">Firecrawl URL</span>
                     <Input
-                      id="fc-key"
-                      v-model="firecrawlKey"
-                      type="password"
-                      autocomplete="off"
+                      :model-value="settings.prefs.firecrawlUrl"
                       class="flex-1"
-                      :placeholder="settings.hasFirecrawlKey ? 'Saved' : 'fc-…'"
+                      @change="
+                        settings
+                          .savePrefs({
+                            firecrawlUrl: ($event.target as HTMLInputElement).value.trim(),
+                          })
+                          .catch(reportError)
+                      "
                     />
-                    <Button type="submit" class="press rounded-lg" :disabled="!firecrawlKey.trim()">
-                      Save
-                    </Button>
-                    <Button
-                      v-if="settings.hasFirecrawlKey"
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      aria-label="Remove key"
-                      @click="settings.setFirecrawlKey('').catch(reportError)"
-                    >
-                      <Trash2Icon />
-                    </Button>
-                  </div>
-                </form>
+                  </label>
+                  <form
+                    class="flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:gap-4"
+                    @submit.prevent="saveFirecrawl().catch(reportError)"
+                  >
+                    <label for="fc-key" class="text-sm font-medium sm:w-32">API key</label>
+                    <div class="flex flex-1 gap-2">
+                      <Input
+                        id="fc-key"
+                        v-model="firecrawlKey"
+                        type="password"
+                        autocomplete="off"
+                        class="flex-1"
+                        :placeholder="settings.hasFirecrawlKey ? 'Saved' : 'fc-…'"
+                      />
+                      <Button
+                        type="submit"
+                        class="press rounded-lg"
+                        :disabled="!firecrawlKey.trim()"
+                      >
+                        Save
+                      </Button>
+                      <Button
+                        v-if="settings.hasFirecrawlKey"
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Remove key"
+                        @click="settings.setFirecrawlKey('').catch(reportError)"
+                      >
+                        <Trash2Icon />
+                      </Button>
+                    </div>
+                  </form>
+                </template>
               </div>
             </template>
 

@@ -1,5 +1,6 @@
 import { search, type SearchResult } from './firecrawl'
 import type { ToolDef } from './openai'
+import { searchSearxng } from './searxng'
 
 export const WEB_SEARCH = 'web_search'
 const MAX_PAGE_CHARS = 4000
@@ -18,10 +19,14 @@ export const webSearchTool: ToolDef = {
   },
 }
 
-export interface WebSearchConfig {
-  baseUrl: string
-  apiKey: string
-}
+export type WebSearchConfig =
+  | { provider: 'firecrawl'; baseUrl: string; apiKey: string }
+  | { provider: 'searxng' }
+
+export const searchWeb = (config: WebSearchConfig, query: string, signal: AbortSignal) =>
+  config.provider === 'searxng'
+    ? searchSearxng(query, signal)
+    : search(config.baseUrl, config.apiKey, query, signal)
 
 export async function runTool(
   name: string,
@@ -33,7 +38,7 @@ export async function runTool(
   if (!config) return JSON.stringify({ error: 'Web search is not configured' })
   const { query } = JSON.parse(args || '{}') as { query?: string }
   if (!query) return JSON.stringify({ error: 'Missing query' })
-  const results = await search(config.baseUrl, config.apiKey, query, signal)
+  const results = await searchWeb(config, query, signal)
   return JSON.stringify(
     results.map((r) => ({ ...r, markdown: r.markdown?.slice(0, MAX_PAGE_CHARS) })),
   )
