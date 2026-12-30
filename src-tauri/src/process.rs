@@ -1,4 +1,6 @@
-use std::{collections::HashMap, path::Path, process::Stdio, sync::Mutex, time::Duration};
+use std::{
+    collections::HashMap, path::Path, pin::pin, process::Stdio, sync::Mutex, time::Duration,
+};
 
 use serde::Serialize;
 use tauri::{State, ipc::Channel};
@@ -104,11 +106,19 @@ pub async fn run(
     on_spawn(pid);
     let stdout = pump(child.stdout.take(), emit.clone());
     let stderr = pump(child.stderr.take(), emit);
+    let mut output = pin!(async {
+        tokio::join!(stdout, stderr);
+    });
     let finished = tokio::time::timeout(timeout, async {
-        let status = child.wait().await;
-        // A background grandchild can hold the pipes open after the shell exits.
-        let _ = tokio::time::timeout(DRAIN_GRACE, async { tokio::join!(stdout, stderr) }).await;
-        status
+        // Read while it runs: a command that fills an unread pipe never ends.
+        tokio::select! {
+            status = child.wait() => {
+                // A background grandchild can hold the pipes open after the shell exits.
+                let _ = tokio::time::timeout(DRAIN_GRACE, &mut output).await;
+                status
+            }
+            () = &mut output => child.wait().await,
+        }
     })
     .await;
     // Background processes the command left behind would outlive the run.
@@ -160,15 +170,38 @@ pub fn proc_kill(procs: State<'_, Procs>, id: String) {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
-    use std::{
-        sync::{Arc, Mutex},
-        time::Instant,
-    };
+    use std::sync::Arc;
+    #[cfg(unix)]
+    use std::time::Instant;
 
     use super::*;
 
+    #[cfg(unix)]
+    const PRINT_4000_LINES: &str = "i=0; while [ $i -lt 4000 ]; do echo 0123456789012345678901234567890123456789; i=$((i+1)); done";
+    #[cfg(windows)]
+    const PRINT_4000_LINES: &str =
+        "for /L %i in (1,1,4000) do @echo 0123456789012345678901234567890123456789";
+
+    #[tokio::test]
+    async fn reads_more_output_than_a_pipe_holds() {
+        let lines = Arc::new(Mutex::new(0));
+        let count = lines.clone();
+        let exit = run(
+            &std::env::temp_dir(),
+            PRINT_4000_LINES,
+            Duration::from_secs(10),
+            move |_| *count.lock().unwrap() += 1,
+            |_| {},
+        )
+        .await
+        .unwrap();
+        assert!(!exit.timed_out);
+        assert_eq!(*lines.lock().unwrap(), 4000);
+    }
+
+    #[cfg(unix)]
     #[tokio::test]
     async fn streams_output_and_reports_exit_code() {
         let lines = Arc::new(Mutex::new(Vec::new()));
@@ -188,6 +221,7 @@ mod tests {
         assert_eq!(got, vec!["one\n", "two\n"]);
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn timeout_kills_the_process_tree() {
         let start = Instant::now();
