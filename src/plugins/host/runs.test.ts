@@ -346,12 +346,13 @@ describe('agent runs', () => {
   it('summarizes earlier turns when the context gets close to the limit', async () => {
     vi.mocked(completeChat).mockResolvedValueOnce('Read src/a.ts; it has one line.')
     script([
-      { calls: [{ name: 'read_file', args: { path: 'src/a.ts' } }], prompt: 30_000 },
-      { calls: [{ name: 'list_dir', args: {} }] },
+      { calls: [{ name: 'read_file', args: { path: 'src/a.ts' } }], prompt: 500 },
+      { calls: [{ name: 'list_dir', args: {} }], prompt: 30_000 },
       { text: 'All done' },
     ])
     const { chats, c } = await agentChat('auto')
     await chats.send(c, 'look around')
+    expect(lastRun(chats, c.id)?.usage).toEqual({ prompt: 30_500, completion: 2 })
 
     const run = lastRun(chats, c.id)?.run
     expect(run).toMatchObject({ summary: 'Read src/a.ts; it has one line.', summaryTurn: 1 })

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import { formatDuration } from '@/lib/duration'
-import type { ToolItem } from '@/lib/types'
+import type { AgentRun, RunItem, ToolItem } from '@/lib/types'
 
-import { fileDiff } from './toolInfo'
+import { fileDiff, hasActivity } from './toolInfo'
 
 const item = (name: string, args: object): ToolItem => ({
   id: '1',
@@ -20,6 +20,8 @@ const diff = (oldText: string, newText: string) =>
     (l) => `${{ same: ' ', removed: '-', added: '+' }[l.change]}${l.text}`,
   )
 
+const run = (...items: RunItem[]): AgentRun => ({ permission: 'auto', status: 'done', items })
+
 describe('tool details', () => {
   it('marks only the lines an edit changes', () => {
     expect(diff('a\nb\nc', 'a\nx\ny\nc')).toEqual([' a', '-b', '+x', '+y', ' c'])
@@ -27,6 +29,15 @@ describe('tool details', () => {
     expect(diff('a', 'a\na')).toEqual([' a', '+a'])
     expect(fileDiff(item('write_file', { content: 'a\nb' }))).toHaveLength(2)
     expect(fileDiff(item('read_file', { path: 'a' }))).toBeNull()
+  })
+
+  it('shows a header only for runs that did more than answer', () => {
+    const answer = { id: '2', turn: 0, type: 'text', text: 'Hi' } as const
+    expect(hasActivity(run())).toBe(false)
+    expect(hasActivity(run({ ...answer, type: 'reasoning', text: ' ' }, answer))).toBe(false)
+    expect(hasActivity(run({ ...answer, type: 'reasoning' }, answer))).toBe(true)
+    expect(hasActivity(run(item('grep', {})))).toBe(true)
+    expect(hasActivity({ ...run(answer), todos: [{ text: 'a', status: 'done' }] })).toBe(true)
   })
 
   it('formats durations', () => {

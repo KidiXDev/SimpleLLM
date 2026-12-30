@@ -15,7 +15,13 @@ import {
 } from '@lucide/vue'
 import type { Component } from 'vue'
 
-import type { ToolItem } from '@/lib/types'
+import type { AgentRun, ToolItem } from '@/lib/types'
+
+/** Whether a run did more than answer, so it has a header above its answer. */
+export function hasActivity(run: AgentRun): boolean {
+  const [first, ...rest] = run.items.filter((i) => i.type === 'tool' || i.text.trim())
+  return !!run.todos?.length || !!rest.length || (!!first && first.type !== 'text')
+}
 
 export function parseArgs(raw: string): Record<string, unknown> {
   try {

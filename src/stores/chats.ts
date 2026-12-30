@@ -19,6 +19,7 @@ import {
   type Params,
   type Permission,
 } from '@/lib/types'
+import { addUsage } from '@/lib/usage'
 import { createSessions, searchSessions } from '@/plugins/host/data'
 import { folderName, withFolder } from '@/plugins/host/folders'
 import { deleteSnapshots, revertRun, runMode } from '@/plugins/host/runs'
@@ -433,12 +434,7 @@ export const useChats = defineStore('chats', () => {
           if (e.type === 'content') variant.content += e.text
           else variant.reasoning = (variant.reasoning ?? '') + e.text
         })
-        if (usage) {
-          variant.usage = {
-            prompt: usage.prompt,
-            completion: (variant.usage?.completion ?? 0) + usage.completion,
-          }
-        }
+        if (usage) variant.usage = addUsage(variant.usage, usage)
         if (!toolCalls.length || round === toolRounds) break
         variant.tools ??= []
         for (const call of toolCalls) {

@@ -16,6 +16,7 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import AgentRunView from '@/components/agent/AgentRunView.vue'
+import { hasActivity } from '@/components/agent/toolInfo'
 import ContextActions from '@/components/ContextActions.vue'
 import {
   AlertDialog,
@@ -48,6 +49,7 @@ import { useChats } from '@/stores/chats'
 import AttachmentChips from './AttachmentChips.vue'
 import ChainOfThought from './ChainOfThought.vue'
 import Markdown from './Markdown.vue'
+import TokenUsage from './TokenUsage.vue'
 
 const props = defineProps<{
   conversation: Conversation
@@ -75,10 +77,10 @@ const waiting = computed(
     !variant.value.run?.items.length,
 )
 
-const compact = new Intl.NumberFormat(undefined, { notation: 'compact' })
+/** An agent run with a header shows its usage there. */
 const usage = computed(() => {
-  const u = variant.value.usage
-  return u && `${compact.format(u.prompt)} in · ${compact.format(u.completion)} out`
+  const { run: agentRun, usage: total } = variant.value
+  return agentRun && hasActivity(agentRun) ? undefined : total
 })
 
 const editing = ref(false)
@@ -212,6 +214,7 @@ async function regenerateAfter(revert: boolean) {
             :conversation="conversation"
             :message-id="message.id"
             :run="variant.run"
+            :usage="variant.usage"
             :streaming="streaming"
             :last="last"
           />
@@ -349,7 +352,7 @@ async function regenerateAfter(revert: boolean) {
             </TooltipTrigger>
             <TooltipContent>Delete</TooltipContent>
           </Tooltip>
-          <span v-if="usage" class="ml-1.5 text-xs tabular-nums">{{ usage }}</span>
+          <TokenUsage v-if="usage" :usage="usage" class="ml-1.5" />
         </MessageFooter>
       </MessageContent>
       <AlertDialog v-model:open="regenerateOpen">

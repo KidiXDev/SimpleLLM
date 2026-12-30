@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 
 import ChainOfThought from '@/components/chat/ChainOfThought.vue'
 import Markdown from '@/components/chat/Markdown.vue'
+import TokenUsage from '@/components/chat/TokenUsage.vue'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,19 +32,20 @@ import { formatDuration } from '@/lib/duration'
 import { hostname, openExternal } from '@/lib/links'
 import { reportError } from '@/lib/notify'
 import { parseSources, WEB_SEARCH } from '@/lib/tools'
-import type { AgentRun, Conversation, Permission, RunItem, ToolItem } from '@/lib/types'
+import type { AgentRun, Conversation, Permission, RunItem, ToolItem, Usage } from '@/lib/types'
 import { useChats } from '@/stores/chats'
 import { usePlugins } from '@/stores/plugins'
 
 import ApprovalCard from './ApprovalCard.vue'
 import Elapsed from './Elapsed.vue'
-import { fileDiff, parseArgs, toolInfo } from './toolInfo'
+import { fileDiff, hasActivity, parseArgs, toolInfo } from './toolInfo'
 import ToolInput from './ToolInput.vue'
 
 const props = defineProps<{
   conversation: Conversation
   messageId: string
   run: AgentRun
+  usage: Usage | undefined
   streaming: boolean
   last: boolean
 }>()
@@ -87,8 +89,7 @@ const answer = computed(() => {
 })
 const activity = computed(() => (answer.value ? segments.value.slice(0, -1) : segments.value))
 
-const steps = computed(() => props.run.items.filter((i) => i.type === 'tool'))
-const awaiting = computed(() => steps.value.some((i) => i.id in plugins.pending))
+const awaiting = computed(() => props.run.items.some((i) => i.id in plugins.pending))
 const toggled = ref<boolean>()
 const open = computed(() => awaiting.value || (toggled.value ?? props.streaming))
 
@@ -105,9 +106,6 @@ const ended = computed(() => {
   const { elapsed } = props.run
   return elapsed === undefined ? label : `${label} ${joiner} ${formatDuration(elapsed)}`
 })
-const stepCount = computed(
-  () => `${steps.value.length} ${steps.value.length === 1 ? 'step' : 'steps'}`,
-)
 
 const todosDone = computed(() => props.run.todos?.filter((t) => t.status === 'done').length ?? 0)
 const showTodos = computed(
@@ -158,7 +156,7 @@ async function approvePlan(permission: Permission) {
 <template>
   <div class="flex w-full min-w-0 flex-col gap-3">
     <Collapsible
-      v-if="activity.length || run.todos?.length"
+      v-if="hasActivity(run)"
       :open="open"
       class="flex flex-col gap-3"
       @update:open="toggled = $event"
@@ -171,7 +169,7 @@ async function approvePlan(permission: Permission) {
               Working for <Elapsed :since="run.startedAt" :before="run.elapsed ?? 0" />
             </TraceTitle>
             <TraceTitle v-else>{{ ended }}</TraceTitle>
-            <span v-if="steps.length" class="shrink-0 tabular-nums">· {{ stepCount }}</span>
+            <TokenUsage v-if="usage" :usage="usage" />
           </TraceLine>
         </TraceCollapsibleTrigger>
       </Trace>

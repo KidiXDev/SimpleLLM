@@ -31,6 +31,7 @@ import {
   type ToolItem,
   type Variant,
 } from '@/lib/types'
+import { addUsage } from '@/lib/usage'
 import { HOST, usePlugins } from '@/stores/plugins'
 import { useProjects } from '@/stores/projects'
 import { useSettings } from '@/stores/settings'
@@ -256,10 +257,7 @@ export async function runMode(input: RunInput): Promise<void> {
     )
     if (result.usage) {
       lastPrompt = result.usage.prompt
-      variant.usage = {
-        prompt: result.usage.prompt,
-        completion: (variant.usage?.completion ?? 0) + result.usage.completion,
-      }
+      variant.usage = addUsage(variant.usage, result.usage)
     }
     await input.persist()
     return {
