@@ -33,7 +33,7 @@ function pick(providerId: string, model: string) {
       <Button
         variant="ghost"
         size="sm"
-        class="max-w-72 justify-between gap-1.5 rounded-full px-3 font-semibold"
+        class="max-w-72 min-w-0 shrink justify-between gap-1.5 rounded-full px-3 font-semibold"
       >
         <span class="truncate">{{ model ?? 'Select model' }}</span>
         <ChevronsUpDownIcon class="opacity-50" />

@@ -1,8 +1,17 @@
 <script setup lang="ts">
-import { FolderIcon, FolderOpenIcon, FolderPlusIcon, LayersIcon } from '@lucide/vue'
+import {
+  ExternalLinkIcon,
+  FolderClockIcon,
+  FolderIcon,
+  FolderOpenIcon,
+  FolderPlusIcon,
+  LayersIcon,
+} from '@lucide/vue'
+import { revealItemInDir } from '@tauri-apps/plugin-opener'
 import { computed } from 'vue'
 
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,10 +22,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { InputGroupButton } from '@/components/ui/input-group'
 import { reportError } from '@/lib/notify'
 import type { Conversation } from '@/lib/types'
 import { folderName } from '@/plugins/host/folders'
+import { openTemp } from '@/plugins/host/temp'
 import { useChats } from '@/stores/chats'
 import { useProjects } from '@/stores/projects'
 
@@ -30,9 +39,14 @@ const projects = useProjects()
 
 const project = computed(() => projects.byId(props.conversation.projectId))
 const folders = computed(() => projects.foldersOf(props.conversation))
-const label = computed(
-  () => project.value?.name ?? (folders.value[0] ? folderName(folders.value[0]) : 'Choose folder'),
-)
+const label = computed(() => {
+  const [primary, ...others] = folders.value
+  if (!primary) return 'Temporary folder'
+  return folderName(primary) + (others.length ? ` +${others.length}` : '')
+})
+
+const showFolder = async () =>
+  revealItemInDir(folders.value[0] ?? (await openTemp(props.conversation)).folder)
 
 const setProject = (id: string) =>
   chats.setFlags(props.conversation, { projectId: id === NO_PROJECT ? null : id })
@@ -41,19 +55,20 @@ const setProject = (id: string) =>
 <template>
   <DropdownMenu>
     <DropdownMenuTrigger as-child>
-      <InputGroupButton
+      <Button
         size="sm"
         variant="ghost"
-        class="max-w-44 rounded-full"
+        class="max-w-44 rounded-full text-muted-foreground"
         aria-label="Environment"
         :disabled="disabled"
       >
         <LayersIcon v-if="folders.length > 1" />
-        <FolderOpenIcon v-else />
+        <FolderOpenIcon v-else-if="folders.length" />
+        <FolderClockIcon v-else />
         <span class="truncate">{{ label }}</span>
-      </InputGroupButton>
+      </Button>
     </DropdownMenuTrigger>
-    <DropdownMenuContent align="start" side="top" class="w-72">
+    <DropdownMenuContent align="end" class="w-72">
       <template v-if="folders.length">
         <DropdownMenuLabel>Folders</DropdownMenuLabel>
         <div
@@ -72,6 +87,9 @@ const setProject = (id: string) =>
       </template>
       <DropdownMenuItem @select="emit('addFolder')">
         <FolderPlusIcon /> {{ project ? 'Add folder' : 'Choose folder' }}
+      </DropdownMenuItem>
+      <DropdownMenuItem @select="showFolder().catch(reportError)">
+        <ExternalLinkIcon /> Show in file manager
       </DropdownMenuItem>
       <template v-if="!conversation.private">
         <DropdownMenuItem

@@ -342,7 +342,13 @@ const pickerModel = computed(() => {
       <Badge v-if="conversation?.private" variant="secondary" class="animate-pop gap-1">
         <GhostIcon /> Private
       </Badge>
-      <div class="ml-auto flex items-center gap-1">
+      <div class="ml-auto flex shrink-0 items-center gap-1">
+        <EnvironmentPicker
+          v-if="conversation?.agent && mode?.folder"
+          :conversation="conversation"
+          :disabled="running"
+          @add-folder="addFolder(conversation).catch(reportError)"
+        />
         <ChatSettings v-if="conversation" :conversation="conversation" />
         <DropdownMenu v-if="conversation && !conversation.private">
           <DropdownMenuTrigger as-child>
@@ -467,12 +473,6 @@ const pickerModel = computed(() => {
         @stop="props.id && chats.stop(props.id)"
       >
         <template #controls>
-          <EnvironmentPicker
-            v-if="conversation?.agent && mode?.folder"
-            :conversation="conversation"
-            :disabled="running"
-            @add-folder="addFolder(conversation).catch(reportError)"
-          />
           <ComposerSelect
             v-if="conversation?.agent"
             :model-value="conversation.agent.permission"
