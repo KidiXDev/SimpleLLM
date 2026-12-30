@@ -1,23 +1,14 @@
 <script setup lang="ts">
-import { FolderOpenIcon, RotateCwIcon, Trash2Icon } from '@lucide/vue'
-import type { SettingSpec } from '@plugins/sdk'
+import { FolderOpenIcon, RotateCwIcon, Settings2Icon, Trash2Icon } from '@lucide/vue'
 import { ref } from 'vue'
 import { toast } from 'vue-sonner'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { pickFolder } from '@/lib/files'
 import { reportError } from '@/lib/notify'
-import { PERMISSION_LABELS, settingValue } from '@/plugins/host/manifest'
+import { PERMISSION_LABELS } from '@/plugins/host/manifest'
 import { usePlugins } from '@/stores/plugins'
 
 import PluginAccessDialog from './PluginAccessDialog.vue'
@@ -46,12 +37,6 @@ async function reload(id: string) {
   await plugins.reloadLocal(id)
   toast(plugins.failures[id] ? 'Reload failed' : 'Plugin reloaded')
 }
-
-function saveSetting(id: string, spec: SettingSpec, raw: unknown) {
-  const value = spec.type === 'number' ? Math.round(Number(raw)) : raw
-  const valid = settingValue(spec, value)
-  if (valid === value) plugins.saveSetting(id, spec.key, valid).catch(reportError)
-}
 </script>
 
 <template>
@@ -62,7 +47,7 @@ function saveSetting(id: string, spec: SettingSpec, raw: unknown) {
     </Button>
   </header>
   <div
-    v-for="{ manifest: m } in plugins.plugins"
+    v-for="{ manifest: m, skills } in plugins.plugins"
     :key="m.id"
     class="divide-y rounded-2xl border bg-card"
   >
@@ -106,56 +91,24 @@ function saveSetting(id: string, spec: SettingSpec, raw: unknown) {
           </Button>
         </p>
       </div>
-      <Switch
-        :model-value="!!plugins.enabled[m.id]"
-        :disabled="plugins.status(m.id) === 'incompatible'"
-        :aria-label="`Enable ${m.name}`"
-        @update:model-value="toggle(m.id, $event).catch(reportError)"
-      />
-    </div>
-    <template v-if="plugins.status(m.id) === 'on'">
-      <label
-        v-for="s in m.contributes.settings"
-        :key="s.key"
-        class="flex items-center justify-between gap-4 px-4 py-3.5"
-      >
-        <span class="text-sm font-medium">{{ s.label }}</span>
-        <Switch
-          v-if="s.type === 'boolean'"
-          :model-value="plugins.setting(m.id, s.key) === true"
-          @update:model-value="saveSetting(m.id, s, $event)"
-        />
-        <Select
-          v-else-if="s.type === 'select'"
-          :model-value="String(plugins.setting(m.id, s.key))"
-          @update:model-value="saveSetting(m.id, s, $event)"
+      <div class="flex shrink-0 items-center gap-3">
+        <Button
+          v-if="m.contributes.settings.length || skills?.length"
+          size="icon-sm"
+          variant="ghost"
+          :aria-label="`Configure ${m.name}`"
+          as-child
         >
-          <SelectTrigger size="sm" class="w-48" :aria-label="s.label"
-            ><SelectValue
-          /></SelectTrigger>
-          <SelectContent>
-            <SelectItem v-for="o in s.options" :key="o.value" :value="o.value">
-              {{ o.label }}
-            </SelectItem>
-          </SelectContent>
-        </Select>
-        <Input
-          v-else-if="s.type === 'number'"
-          type="number"
-          class="w-28"
-          :min="s.min"
-          :max="s.max"
-          :model-value="Number(plugins.setting(m.id, s.key))"
-          @change="saveSetting(m.id, s, ($event.target as HTMLInputElement).value)"
+          <RouterLink :to="`/plugin/${m.id}`"><Settings2Icon /></RouterLink>
+        </Button>
+        <Switch
+          :model-value="!!plugins.enabled[m.id]"
+          :disabled="plugins.status(m.id) === 'incompatible'"
+          :aria-label="`Enable ${m.name}`"
+          @update:model-value="toggle(m.id, $event).catch(reportError)"
         />
-        <Input
-          v-else
-          class="w-48"
-          :model-value="String(plugins.setting(m.id, s.key))"
-          @change="saveSetting(m.id, s, ($event.target as HTMLInputElement).value)"
-        />
-      </label>
-    </template>
+      </div>
+    </div>
     <div v-if="plugins.local[m.id]" class="flex justify-end gap-1 px-3 py-2">
       <Button size="sm" variant="ghost" @click="reload(m.id).catch(reportError)">
         <RotateCwIcon /> Reload
