@@ -33,17 +33,23 @@ function named(paths: readonly string[]): WorkspaceFolder[] {
 /**
  * The folders of a run, the primary one first. With one folder, paths are relative to it. With
  * several, they start with a folder's name, such as `api/src/main.ts`, or are in the primary one.
+ * The scratchpad is not one of the folders: only its absolute path leads there.
  */
-export function createWorkspace(paths: readonly string[]) {
+export function createWorkspace(paths: readonly string[], scratchpadPath?: string) {
   const folders = named(paths)
+  const scratchpad: WorkspaceFolder | null = scratchpadPath
+    ? { name: clean(scratchpadPath), path: scratchpadPath }
+    : null
   const [primary] = folders
 
   function show(folder: WorkspaceFolder, path: string): string {
-    if (folders.length === 1) return path
+    if (folders.length === 1 && folder !== scratchpad) return path
     return path === '.' ? folder.name : `${folder.name}/${path}`
   }
 
   function locate(path: string): { folder: WorkspaceFolder; path: string } {
+    const scratch = scratchpad && below(scratchpad.path, path)
+    if (scratchpad && scratch) return { folder: scratchpad, path: scratch }
     if (!primary) throw new Error('No folder selected')
     if (folders.length === 1) {
       return { folder: primary, path: below(primary.path, path) ?? clean(path) }
@@ -60,11 +66,10 @@ export function createWorkspace(paths: readonly string[]) {
 
   /** The folders a glob applies to, with the pattern to use in each. */
   function match(pattern: string): { folder: WorkspaceFolder; pattern: string }[] {
-    if (folders.length > 1) {
-      for (const folder of folders) {
-        const rest = below(folder.name, pattern)
-        if (rest !== null) return [{ folder, pattern: rest === '.' ? '**' : rest }]
-      }
+    const byPrefix = [...(scratchpad ? [scratchpad] : []), ...(folders.length > 1 ? folders : [])]
+    for (const folder of byPrefix) {
+      const rest = below(folder.name, pattern)
+      if (rest !== null) return [{ folder, pattern: rest === '.' ? '**' : rest }]
     }
     return folders.map((folder) => ({ folder, pattern }))
   }
@@ -75,7 +80,7 @@ export function createWorkspace(paths: readonly string[]) {
     return folder
   }
 
-  return { folders, root: primary?.path ?? '', show, locate, match, byName }
+  return { folders, scratchpad, root: primary?.path ?? '', show, locate, match, byName }
 }
 
 export type Workspace = ReturnType<typeof createWorkspace>

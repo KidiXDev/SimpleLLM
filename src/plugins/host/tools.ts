@@ -172,7 +172,8 @@ function fileRequests(
   workspace: Workspace,
 ): PermissionRequest[] {
   const { folder, path } = workspace.locate(given)
-  const requests: PermissionRequest[] = [kind === 'edit' ? { kind, rule: 'edit' } : { kind }]
+  const free = kind === 'read' || folder === workspace.scratchpad
+  const requests: PermissionRequest[] = [free ? { kind: 'read' } : { kind, rule: 'edit' }]
   if (isSensitive(path)) requests.push({ kind: 'sensitive', reason: SENSITIVE })
   if (isOutside(path, folder.path)) requests.push({ kind: 'outside', reason: 'Outside the folder' })
   return requests
@@ -396,7 +397,8 @@ export const HOST_TOOLS: HostToolSpec[] = [
       required: ['command'],
     },
     requests(args, workspace) {
-      const roots = workspace.folders.map((f) => f.path)
+      const { folders, scratchpad } = workspace
+      const roots = [...folders, ...(scratchpad ? [scratchpad] : [])].map((f) => f.path)
       const cwd = workspace.byName(str(args['folder'])).path
       const cmd = analyzeCommand(str(args['command']), cwd, roots)
       if (cmd.safe && !cmd.outside.length) return [{ kind: 'read' }]

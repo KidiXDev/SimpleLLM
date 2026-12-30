@@ -57,7 +57,7 @@ import {
   type Message,
   type Permission,
 } from '@/lib/types'
-import { createWorkspace } from '@/plugins/host/folders'
+import { openWorkspace } from '@/plugins/host/temp'
 import { findPaths, readImage } from '@/plugins/host/tools'
 import { useCharacters } from '@/stores/characters'
 import { useChats } from '@/stores/chats'
@@ -234,18 +234,17 @@ const commands = computed<SlashCommand[]>(() => {
 })
 
 const mentions = computed<MentionSource | null>(() => {
-  if (!folders.value?.length) return null
-  const workspace = createWorkspace(folders.value)
+  const c = conversation.value
+  if (!c || !folders.value) return null
   return {
-    find: (query) => findPaths(workspace, query),
-    image: (path) => readImage(workspace, path),
+    find: async (query) => findPaths(await openWorkspace(c), query),
+    image: async (path) => readImage(await openWorkspace(c), path),
   }
 })
 
-async function addFolder(c: Conversation): Promise<boolean> {
+async function addFolder(c: Conversation) {
   const path = await pickFolder()
   if (path) await chats.addFolder(c, path)
-  return !!path
 }
 
 async function newChat() {
@@ -285,7 +284,6 @@ async function setPermission(permission: Permission) {
 async function send(text: string, attachments: Attachment[]) {
   try {
     const c = await openChat()
-    if (folders.value?.length === 0 && !(await addFolder(c))) return
     if (!c.model && pickerModel.value) {
       await chats.update(c, { providerId: pickerProvider.value, model: pickerModel.value })
     }

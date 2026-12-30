@@ -22,6 +22,7 @@ import {
 import { createSessions, searchSessions } from '@/plugins/host/data'
 import { folderName, withFolder } from '@/plugins/host/folders'
 import { deleteSnapshots, revertRun, runMode } from '@/plugins/host/runs'
+import { deleteTemp } from '@/plugins/host/temp'
 
 import { useCharacters } from './characters'
 import { usePlugins } from './plugins'
@@ -322,6 +323,7 @@ export const useChats = defineStore('chats', () => {
     stop(id)
     if (byId(id)?.mode === 'agent') {
       deleteSnapshots(id).catch((e: unknown) => console.warn('Snapshot cleanup failed', e))
+      deleteTemp(id).catch((e: unknown) => console.warn('Temporary folder cleanup failed', e))
     }
     conversations.value = conversations.value.filter((c) => c.id !== id)
     delete messages.value[id]

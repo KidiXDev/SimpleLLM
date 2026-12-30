@@ -53,6 +53,20 @@ describe('workspace folders', () => {
     expect(match('**/*.ts').map((m) => m.pattern)).toEqual(['**/*.ts', '**/*.ts'])
   })
 
+  it('reaches the scratchpad by its absolute path only', () => {
+    const pad = 'C:\\Temp\\chat\\scratchpad'
+    for (const paths of [['C:\\work'], ['C:\\work', 'C:\\api'], ['C:\\Temp']]) {
+      const { folders, scratchpad, locate, match, show } = createWorkspace(paths, pad)
+      expect(folders).toHaveLength(paths.length)
+      const found = locate(`${pad}\\out\\a.txt`)
+      expect(found).toEqual({ folder: scratchpad, path: 'out/a.txt' })
+      expect(show(found.folder, found.path)).toBe('C:/Temp/chat/scratchpad/out/a.txt')
+      expect(locate('scratchpad/a.txt').folder).toEqual(folders[0])
+      expect(match(`${pad}\\*.txt`)).toEqual([{ folder: scratchpad, pattern: '*.txt' }])
+      expect(match('*.txt')).toHaveLength(paths.length)
+    }
+  })
+
   it('refuses project folders that contain each other', () => {
     expect(withFolder(['/work/app'], '/work/api')).toEqual(['/work/app', '/work/api'])
     expect(() => withFolder(['/work/app'], '/work/app')).toThrow('overlaps')

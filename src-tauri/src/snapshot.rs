@@ -14,11 +14,18 @@ use crate::workspace;
 
 const GIT_TIMEOUT: Duration = Duration::from_secs(30);
 
-fn git_dir(base: &Path, id: &str) -> Result<PathBuf, String> {
+/// Chat ids can come from a backup, so they must be safe as a folder name.
+pub(crate) fn check_id(id: &str) -> Result<(), String> {
     let safe = !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
-    if !safe {
-        return Err("Invalid chat ID".into());
+    if safe {
+        Ok(())
+    } else {
+        Err("Invalid chat ID".into())
     }
+}
+
+fn git_dir(base: &Path, id: &str) -> Result<PathBuf, String> {
+    check_id(id)?;
     Ok(base.join("snapshots").join(id))
 }
 

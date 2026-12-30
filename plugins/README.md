@@ -39,7 +39,7 @@ module.exports = plugin
 
 - `id`: lowercase letters, digits, dots and dashes. Must be unique.
 - `host`: the plugin API range the plugin works with. The current API is `1.3.0`.
-- `contributes.modes`: chat modes the plugin registers. With `"folder": true` the user chooses a folder or a project with folders first, and the mode can use file and command tools in them.
+- `contributes.modes`: chat modes the plugin registers. With `"folder": true` the mode can use file and command tools in the folder or project the user chooses, or in a temporary folder until they do.
 - `contributes.settings`: shown on the plugin's own page, `/plugin/<id>`, which opens from **Settings → Plugins**. Types are `number`, `text` (`"multiline": true` gives a larger field), `boolean` and `select` (with `options`). Settings are stored as plain text, so do not use them for passwords. For plugins with a mode, the app reads these keys itself:
   - `maxSteps` and `commandTimeout` (`number`): the limits of a run.
   - `homeSkills` (`boolean`): whether skills from the user's home folder are used.
@@ -87,6 +87,7 @@ Register these on the `context` given to `activate`, before it finishes.
 
 - **Modes** answer the messages of a chat: `context.modes.register({ id, run(run) {} })`. `run.model.turn({ system, tools })` streams a model reply into the chat, `run.tools.call(call)` runs a tool the model asked for, and `run.write(text)` adds text without a model. [agent/main.js](agent/main.js) is a complete mode.
   - `run.folders` lists the chat's folders, the primary one first. With one, paths are relative to it. With several, paths start with a folder's name, such as `api/src/main.ts`. Paths without one are in the primary folder. Every `run_command` call starts in the primary folder, unless it names another one in `folder`.
+  - `run.temporary` is true while the chat works in a temporary folder. `run.scratchpad` is the absolute path of a folder for throwaway files. File tools take full paths in it and write there without asking. Both are deleted with the chat.
   - `run.skills()` lists the skills of plugins and those found in `.agents/skills` and `.claude/skills`, in the chat's folders and the user's home folder. Tell the model about them, and it can load one with the `read_skill` tool.
   - Skills and files that the user's message names, as `/name` and `@path`, are loaded before `run` is called. The model sees them as tool results.
 - **Tools** are offered to modes: `context.tools.register({ name, description, effect, parameters, run(args, tool) {} })`. `parameters` is a JSON Schema object. `effect` is `none`, `read`, `write`, `exec` or `network`, and needs the matching permission. `run` returns a string.

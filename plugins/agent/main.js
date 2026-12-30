@@ -15,6 +15,8 @@
  *   tree: string[]
  *   skills: SkillInfo[]
  *   userInstructions: string
+ *   temporary: boolean
+ *   scratchpad: string
  * }} Environment
  */
 
@@ -70,6 +72,17 @@ function folderSection(folders) {
   return `The project has a primary folder and additional ones:\n${list}\nStart every path with the folder's name, such as ${primary?.name}/README.md. Every command starts in the primary folder, unless you name another one in its folder argument, and uses paths relative to where it starts. A cd does not carry over to the next command. A change can need work in more than one folder.`
 }
 
+/** @param {Environment} env */
+function temporarySection({ temporary, scratchpad }) {
+  const notes = [
+    temporary &&
+      'The user has not chosen a folder, so this one is temporary and was made for this chat. It is deleted with the chat: give the full path of files the user may want to keep.',
+    scratchpad &&
+      `Scratchpad: ${scratchpad}\nPut files the user did not ask for there, such as throwaway scripts, test data and long output, not in the project or another temp folder. Use its full path. File tools do not ask for approval there.`,
+  ]
+  return notes.filter(Boolean).join('\n')
+}
+
 /** @param {SkillInfo[]} skills */
 function skillSection(skills) {
   if (!skills.length) return ''
@@ -93,7 +106,7 @@ function systemPrompt(env, permission) {
     "You are an autonomous software engineering agent. You complete tasks in the user's project by reading code, editing files and running commands with the tools provided.",
     GUIDELINES,
     `# Permission mode\n${MODE_RULES[permission]}`,
-    `# Environment\nPlatform: ${os}, commands run with ${shell}\nToday: ${new Date().toDateString()}\n${folderSection(env.folders)}`,
+    `# Environment\nPlatform: ${os}, commands run with ${shell}\nToday: ${new Date().toDateString()}\n${folderSection(env.folders)}\n${temporarySection(env)}`,
     tree && `# Top-level files\n${tree}`,
     skillSection(env.skills),
     env.userInstructions && `# User instructions\n${env.userInstructions}`,
@@ -139,7 +152,9 @@ async function environment(run, settings) {
     run.skills(),
     settings.get('instructions'),
   ])
-  return { folders, tree, skills, userInstructions: String(instructions ?? '').trim() }
+  const { temporary, scratchpad } = run
+  const userInstructions = String(instructions ?? '').trim()
+  return { folders, tree, skills, userInstructions, temporary, scratchpad }
 }
 
 /**

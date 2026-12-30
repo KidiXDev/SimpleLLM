@@ -50,6 +50,7 @@ vi.mock('./worker', async (importOriginal) => {
 })
 
 const SNAPSHOT = 'a'.repeat(40)
+const TEMP = { folder: '/tmp/chat/files', scratchpad: '/tmp/chat/scratchpad' }
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(async (cmd: string, args: { path?: string; root?: string }) => {
@@ -67,6 +68,8 @@ vi.mock('@tauri-apps/api/core', () => ({
         return [
           { name: 'review', folder: '/home/skills/review', content: '---\ndescription: R\n---' },
         ]
+      case 'temp_open':
+        return TEMP
       case 'proc_run':
         return { code: 0, timedOut: false }
       case 'snapshot_track':
@@ -105,6 +108,7 @@ function script(turns: Turn[]) {
   )
 }
 
+const writeFile = (path: string) => ({ name: 'write_file', args: { path, content: 'hi' } })
 const offeredTools = (i: number) => (bodies[i]?.tools ?? []).map((t) => t.function.name)
 const invoked = (cmd: string) => vi.mocked(invoke).mock.calls.filter(([c]) => c === cmd)
 
@@ -543,14 +547,48 @@ describe('agent runs', () => {
     })
   })
 
-  it('refuses to run while the plugin is disabled or no folder is chosen', async () => {
+  it('refuses to run while the plugin is disabled', async () => {
     script([])
     const chats = useChats()
     const c = chats.create({ mode: 'agent' })
     await chats.send(c, 'go')
     expect(lastRun(chats, c.id)?.error).toBe('Enable Agent in Settings')
-    await usePlugins().setEnabled('simplellm.agent', true, true)
-    await chats.regenerate(c, chats.messages[c.id]?.at(-1)?.id ?? '')
-    expect(lastRun(chats, c.id)?.error).toBe('Choose a folder first')
+  })
+
+  it('works in a temporary folder until the user chooses one, and deletes it with the chat', async () => {
+    const write = writeFile('a.txt')
+    script([{ calls: [write] }, { text: 'Done' }, { calls: [write] }])
+    const { chats, c } = await agentChat('auto')
+    if (c.agent) c.agent.root = ''
+    await chats.send(c, 'go')
+    await chats.addFolder(c, '/work')
+    await chats.send(c, 'again')
+    expect(invoked('ws_write').map(([, args]) => args)).toMatchObject([
+      { root: TEMP.folder, path: 'a.txt' },
+      { root: '/work', path: 'a.txt' },
+    ])
+    const systems = [bodies[0], bodies[2]].map((b) => JSON.stringify(b?.messages[0]))
+    expect(systems[0]).toContain('this one is temporary')
+    expect(systems[1]).not.toContain('this one is temporary')
+    await chats.remove(c.id)
+    expect(invoked('temp_delete').map(([, args]) => args)).toEqual([{ id: c.id }])
+  })
+
+  it('writes to the scratchpad without asking, but not next to it', async () => {
+    const pad = TEMP.scratchpad
+    script([{ calls: [writeFile(`${pad}/a.txt`), writeFile(`${pad}/../b.txt`)] }])
+    const { chats, plugins, c } = await agentChat('manual')
+    const sending = chats.send(c, 'go')
+    await approveNext(plugins)
+    expect(toolItems(chats, c.id).map((i) => [i.status, i.result])).toEqual([
+      ['done', `Wrote ${pad}/a.txt`],
+      ['awaiting', undefined],
+    ])
+    expect(invoked('ws_write').map(([, args]) => args)).toMatchObject([
+      { root: pad, path: 'a.txt' },
+    ])
+    expect(JSON.stringify(bodies[0]?.messages[0])).toContain(`Scratchpad: ${pad}`)
+    chats.stop(c.id)
+    await sending
   })
 })

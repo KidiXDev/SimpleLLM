@@ -54,6 +54,8 @@ function scriptedRun(
     signal: new AbortController().signal,
     root: folders[0]?.path ?? '',
     folders,
+    temporary: false,
+    scratchpad: '/tmp/pad',
     skills: async () => SKILLS,
     permission: async () => permission,
     messages: async () => [],
@@ -110,6 +112,8 @@ describe('agent plugin', () => {
     expect(system).toContain('Folder: /work')
     expect(system).toContain('Git repository: yes')
     expect(system).toContain('package.json')
+    expect(system).toContain('Scratchpad: /tmp/pad')
+    expect(system).not.toContain('this one is temporary')
     expect(system).toContain('# Project instructions (AGENTS.md)\nUse pnpm.')
     expect(system).toMatch(/plan mode.*submit_plan/s)
     expect(system).toContain('# User instructions\nAnswer in English.')

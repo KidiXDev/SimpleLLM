@@ -4,12 +4,13 @@ import {
   AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
+  AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 
-defineProps<{ name: string | undefined }>()
+defineProps<{ name: string | undefined; temporaryFiles?: boolean }>()
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ confirm: [] }>()
 </script>
@@ -19,6 +20,9 @@ const emit = defineEmits<{ confirm: [] }>()
     <AlertDialogContent>
       <AlertDialogHeader>
         <AlertDialogTitle>Delete “{{ name }}”?</AlertDialogTitle>
+        <AlertDialogDescription v-if="temporaryFiles">
+          Files in its temporary folder are deleted too.
+        </AlertDialogDescription>
       </AlertDialogHeader>
       <AlertDialogFooter>
         <AlertDialogCancel>Cancel</AlertDialogCancel>

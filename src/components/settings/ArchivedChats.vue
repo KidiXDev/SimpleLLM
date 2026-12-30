@@ -45,6 +45,7 @@ const { target: deleting, open: deleteOpen } = deletion
   <DeleteConfirmDialog
     v-model:open="deleteOpen"
     :name="deleting?.title"
+    :temporary-files="!!deleting?.agent"
     @confirm="deletion.confirm().catch(reportError)"
   />
 </template>

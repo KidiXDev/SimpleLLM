@@ -180,6 +180,8 @@ describe('worker plugins', () => {
       signal: new AbortController().signal,
       root: '/work',
       folders: [],
+      temporary: false,
+      scratchpad: '',
       permission: async () => 'plan',
       messages: async () => [{ id: 'm', role: 'user', content: 'hi' }],
       readFile: async () => null,

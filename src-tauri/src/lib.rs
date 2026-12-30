@@ -2,6 +2,7 @@ mod plugin_data;
 mod process;
 mod skills;
 mod snapshot;
+mod temp;
 mod views;
 mod workspace;
 
@@ -114,6 +115,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(process::Procs::default())
         .manage(views::Views::default())
+        .manage(temp::PrivateTemp::default())
         .register_uri_scheme_protocol(views::SCHEME, views::serve)
         .setup(|app| {
             if cfg!(debug_assertions) {
@@ -149,8 +151,15 @@ pub fn run() {
             snapshot::snapshot_changes,
             snapshot::snapshot_revert,
             snapshot::snapshot_delete,
+            temp::temp_open,
+            temp::temp_delete,
             views::view_set
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                temp::delete_private(app);
+            }
+        });
 }

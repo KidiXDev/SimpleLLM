@@ -44,6 +44,7 @@ import {
   type PermissionRequest,
 } from './policy'
 import { mentionedPaths, slashNames } from './references'
+import { openWorkspace } from './temp'
 import {
   LIST_DIR,
   listWorkspace,
@@ -170,9 +171,8 @@ export async function runMode(input: RunInput): Promise<void> {
     throw new Error(`Enable ${plugins.modeInfo(modeId)?.label ?? modeId} in Settings`)
   const { manifest } = modePlugin
   const inFolders = plugins.modeInfo(modeId)?.folder
-  const workspace = createWorkspace(inFolders ? useProjects().foldersOf(c) : [])
+  const workspace = inFolders ? await openWorkspace(c) : createWorkspace([])
   const { root, folders } = workspace
-  if (inFolders && !root) throw new Error('Choose a folder first')
 
   // chats.update replaces c.agent, and the user may switch modes mid-run.
   const permission = () => c.agent?.permission ?? 'manual'
@@ -416,6 +416,8 @@ export async function runMode(input: RunInput): Promise<void> {
     signal,
     root,
     folders,
+    temporary: !!root && !useProjects().foldersOf(c).length,
+    scratchpad: workspace.scratchpad?.path ?? '',
     permission: async () => permission(),
     messages: async () => input.history.map(chatMessage),
     async readFile(path) {

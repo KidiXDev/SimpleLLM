@@ -134,6 +134,13 @@ export interface RunContext {
    * several, they start with a folder's name, such as `api/src/main.ts`.
    */
   readonly folders: WorkspaceFolder[]
+  /** The user chose no folder, so the chat's only one is in the system's temp folder. */
+  readonly temporary: boolean
+  /**
+   * Absolute path of the chat's folder for throwaway files, or an empty string when the mode has no
+   * folders. File tools take paths in it as they are, and write there without asking.
+   */
+  readonly scratchpad: string
   /** The user can switch it while the run is going. */
   permission(): Promise<Permission>
   /** The chat up to and including the message this run answers. */

@@ -401,8 +401,8 @@ export function workerPlugin(
     ctx.modes.register({
       id,
       run: async (run) => {
-        const { root, folders, signal } = run
-        const context = { root, folders }
+        const { root, folders, temporary, scratchpad, signal } = run
+        const context = { root, folders, temporary, scratchpad }
         await call({ kind: 'mode', name: id, context }, runHandlers(run), signal)
       },
     })

@@ -368,6 +368,7 @@ const THEMES = [
   <DeleteConfirmDialog
     v-model:open="deleteOpen"
     :name="deleting?.title"
+    :temporary-files="!!deleting?.agent"
     @confirm="deletion.confirm().catch(reportError)"
   />
 </template>
