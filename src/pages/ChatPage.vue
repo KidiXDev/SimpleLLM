@@ -16,10 +16,12 @@ import { toast } from 'vue-sonner'
 import AgentPanel from '@/components/agent/AgentPanel.vue'
 import type { DiffView } from '@/components/agent/diffView'
 import EnvironmentPicker from '@/components/agent/EnvironmentPicker.vue'
+import TaskList from '@/components/agent/TaskList.vue'
 import ChatMessage from '@/components/chat/ChatMessage.vue'
 import ChatSettings from '@/components/chat/ChatSettings.vue'
 import Composer, { type MentionSource, type SlashCommand } from '@/components/chat/Composer.vue'
 import ComposerSelect from '@/components/chat/ComposerSelect.vue'
+import FilePanel from '@/components/chat/FilePanel.vue'
 import ModelPicker from '@/components/chat/ModelPicker.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import Mascot from '@/components/pet/Mascot.vue'
@@ -47,11 +49,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useCharacterAvatar } from '@/composables/useCharacterAvatar'
 import { useSkills } from '@/composables/useSkills'
 import { exportConversation } from '@/lib/exports'
 import { pickFolder } from '@/lib/files'
 import { reportError } from '@/lib/notify'
+import type { CreatedFile } from '@/lib/tools'
 import {
   activeVariant,
   EFFORTS,
@@ -149,6 +153,15 @@ const mode = computed(() => plugins.modeInfo(modeId.value))
 const modeLocked = computed(() => isAgent.value && !(modeId.value in plugins.modes))
 const modePlugin = computed(() => plugins.modePlugin(modeId.value)?.manifest)
 
+const tasks = computed(() => {
+  const message = messages.value.findLast((m) => activeVariant(m).run?.todos?.length)
+  if (!message) return undefined
+  return {
+    todos: activeVariant(message).run?.todos ?? [],
+    live: replying.value && message === messages.value.at(-1),
+  }
+})
+
 const approving = ref<string | null>(null)
 
 async function enableMode() {
@@ -166,9 +179,13 @@ const skills = useSkills(
 )
 
 const diff = ref<DiffView | null>(null)
+const openFile = ref<CreatedFile | null>(null)
 watch(
   () => props.id,
-  () => (diff.value = null),
+  () => {
+    diff.value = null
+    openFile.value = null
+  },
 )
 
 /** Matches `lg`, below which the panel covers the chat, so it only opens on request. */
@@ -282,6 +299,10 @@ async function newChat() {
   })
   if (next.agent && c?.agent) next.agent.root = c.agent.root
   await show(next.id)
+}
+
+async function startPrivate() {
+  await show(chats.create({ private: true }).id)
 }
 
 async function copyReply() {
@@ -404,6 +425,19 @@ const pickerModel = computed(() => {
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        <Tooltip>
+          <TooltipTrigger as-child>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Private chat"
+              @click="startPrivate().catch(reportError)"
+            >
+              <GhostIcon />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Private chat</TooltipContent>
+        </Tooltip>
       </div>
     </PageHeader>
 
@@ -435,6 +469,7 @@ const pickerModel = computed(() => {
                       :name="character?.card.data.name"
                       :avatar="conversation.mode === 'roleplay' ? avatar : undefined"
                       @diff="diff = { messageId: m.id, ...($event ? { file: $event } : {}) }"
+                      @file="openFile = $event"
                     />
                   </MessageScrollerItem>
                 </TransitionGroup>
@@ -481,6 +516,13 @@ const pickerModel = computed(() => {
               <Mascot place="perch" />
             </div>
           </Transition>
+          <TaskList
+            v-if="conversation && tasks"
+            :key="conversation.id"
+            :todos="tasks.todos"
+            :live="tasks.live"
+            class="mb-2"
+          />
           <div
             v-if="modeLocked"
             class="flex items-center justify-between gap-3 rounded-3xl border bg-card px-5 py-3"
@@ -550,6 +592,7 @@ const pickerModel = computed(() => {
         :can-send="!running && !modeLocked"
         @send="sendReview"
       />
+      <FilePanel v-if="openFile" :file="openFile" @close="openFile = null" />
     </div>
   </div>
 </template>

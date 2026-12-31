@@ -13,7 +13,11 @@ To copy part of a message, select it and press **Ctrl+C**, or right-click and ch
 
 ## Attachments
 
-Use the attach button to add text files, and images if the model supports them. The whole file is sent with your message, so large files use a lot of the model's context.
+Drop files on the chat, paste them or use the attach button. You can add text files, and images if the model supports them. The whole file is sent with your message, so large files use a lot of the model's context.
+
+## Files in replies
+
+Ask for a file, such as "give me this as JSON", and the model attaches it to the reply as a card. Click the card to read the file next to the chat, or download it. This works with text files, in models that support tool calling.
 
 ## Commands
 
@@ -33,7 +37,7 @@ Your saved prompts are in the same list. Add them in **Settings → Prompts**.
 
 ## Private chats
 
-Click the ghost icon in the sidebar to start a private chat. It is not saved, and it is gone when you close the app. Your provider still receives the messages.
+Click the ghost icon at the top right of a chat to start a private chat. It is not saved, and it is gone when you close the app. Your provider still receives the messages.
 
 ## Projects
 

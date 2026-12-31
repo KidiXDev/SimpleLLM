@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { GlobeIcon, WrenchIcon } from '@lucide/vue'
+import { computed } from 'vue'
 
 import { CodeBlock, CodeBlockContent } from '@/components/ui/code-block'
 import {
@@ -15,38 +16,35 @@ import { hostname as host, openExternal } from '@/lib/links'
 import { parseSources, WEB_SEARCH } from '@/lib/tools'
 import type { ToolStep } from '@/lib/types'
 
-defineProps<{ steps: ToolStep[] }>()
+const props = defineProps<{ step: ToolStep; running: boolean }>()
 
-function query(step: ToolStep): string {
+const failed = computed(() => props.step.result?.startsWith('{"error"') ?? false)
+
+const searchTitle = computed(() => {
+  const label = props.running ? 'Searching' : 'Searched'
   try {
-    return (JSON.parse(step.args) as { query?: string }).query ?? ''
+    const { query } = JSON.parse(props.step.args) as { query?: string }
+    return query ? `${label} “${query}”` : label
   } catch {
-    return step.args
+    return label
   }
-}
-
-const failed = (step: ToolStep) => step.result?.startsWith('{"error"') ?? false
+})
 </script>
 
 <template>
   <Trace>
-    <TraceCollapsible v-for="step in steps" :key="step.id">
+    <TraceCollapsible>
       <TraceCollapsibleTrigger>
-        <TraceLine
-          :status="step.result === undefined ? 'running' : failed(step) ? 'error' : undefined"
-        >
+        <TraceLine :status="running ? 'running' : failed ? 'error' : undefined">
           <TraceIcon>
             <GlobeIcon v-if="step.name === WEB_SEARCH" />
             <WrenchIcon v-else />
           </TraceIcon>
-          <TraceTitle v-if="step.name === WEB_SEARCH">
-            {{ step.result === undefined ? 'Searching' : 'Searched' }} “{{ query(step) }}”
-          </TraceTitle>
-          <TraceTitle v-else>{{ step.name }}</TraceTitle>
+          <TraceTitle>{{ step.name === WEB_SEARCH ? searchTitle : step.name }}</TraceTitle>
         </TraceLine>
       </TraceCollapsibleTrigger>
       <TraceCollapsibleContent>
-        <ul v-if="step.name === WEB_SEARCH && !failed(step)" class="flex flex-col gap-1.5">
+        <ul v-if="step.name === WEB_SEARCH && !failed" class="flex flex-col gap-1.5">
           <li v-for="source in parseSources(step.result)" :key="source.url" class="min-w-0">
             <a
               :href="source.url"
@@ -58,7 +56,7 @@ const failed = (step: ToolStep) => step.result?.startsWith('{"error"') ?? false
             </a>
           </li>
         </ul>
-        <CodeBlock v-else size="sm" :variant="failed(step) ? 'destructive' : 'default'">
+        <CodeBlock v-else size="sm" :variant="failed ? 'destructive' : 'default'">
           <CodeBlockContent wrap class="max-h-64">{{ step.result ?? step.args }}</CodeBlockContent>
         </CodeBlock>
       </TraceCollapsibleContent>

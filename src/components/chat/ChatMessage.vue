@@ -43,12 +43,13 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { usePluginActions } from '@/composables/usePluginActions'
 import type { Action } from '@/lib/actions'
 import { reportError } from '@/lib/notify'
+import { usedTools } from '@/lib/steps'
+import type { CreatedFile } from '@/lib/tools'
 import { activeVariant, type Conversation, type Message as ChatMessage } from '@/lib/types'
 import { useChats } from '@/stores/chats'
 
 import AttachmentChips from './AttachmentChips.vue'
-import ChainOfThought from './ChainOfThought.vue'
-import Markdown from './Markdown.vue'
+import ReplySteps from './ReplySteps.vue'
 import TokenUsage from './TokenUsage.vue'
 
 const props = defineProps<{
@@ -59,7 +60,7 @@ const props = defineProps<{
   name?: string | undefined
   avatar?: string | null | undefined
 }>()
-const emit = defineEmits<{ diff: [file?: string] }>()
+const emit = defineEmits<{ diff: [file?: string]; file: [file: CreatedFile] }>()
 
 const chats = useChats()
 const router = useRouter()
@@ -69,18 +70,12 @@ const { copy, copied } = useClipboard({ legacy: true })
 const variant = computed(() => activeVariant(props.message))
 const isUser = computed(() => props.message.role === 'user')
 const busy = computed(() => chats.isRunning(props.conversation.id))
-const waiting = computed(
-  () =>
-    props.streaming &&
-    !variant.value.content &&
-    !variant.value.reasoning &&
-    !variant.value.tools?.length &&
-    !variant.value.run?.items.length,
-)
+const waiting = computed(() => props.streaming && variant.value.run?.items.length === 0)
 
 const usage = computed(() => {
   const { run: agentRun, usage: total } = variant.value
-  return agentRun && hasActivity(agentRun) ? undefined : total
+  const inHeader = agentRun ? hasActivity(agentRun) : usedTools(variant.value)
+  return inHeader ? undefined : total
 })
 
 const editing = ref(false)
@@ -224,21 +219,13 @@ async function regenerateAfter(revert: boolean) {
             :last="last"
             @diff="emit('diff', $event)"
           />
-          <ChainOfThought
-            v-else-if="variant.reasoning || variant.tools?.length"
-            :text="variant.reasoning"
-            :steps="variant.tools"
-            :running="
-              streaming &&
-              (!variant.content || !!variant.tools?.some((s) => s.result === undefined))
-            "
+          <ReplySteps
+            v-else
+            :variant="variant"
+            :streaming="streaming"
+            @file="emit('file', $event)"
           />
           <span v-if="waiting" class="w-fit shimmer text-sm text-muted-foreground">Thinking</span>
-          <Markdown
-            v-if="variant.content && !variant.run"
-            :value="variant.content"
-            :streaming="streaming"
-          />
           <Bubble v-if="variant.error" variant="destructive">
             <BubbleContent>{{ variant.error }}</BubbleContent>
           </Bubble>

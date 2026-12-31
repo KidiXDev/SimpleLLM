@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { CheckIcon, CircleIcon, FileIcon, LoaderCircleIcon, Undo2Icon } from '@lucide/vue'
+import { FileIcon, Undo2Icon } from '@lucide/vue'
 import { computed, ref } from 'vue'
 
 import ChainOfThought from '@/components/chat/ChainOfThought.vue'
 import Markdown from '@/components/chat/Markdown.vue'
-import TokenUsage from '@/components/chat/TokenUsage.vue'
+import WorkTrace from '@/components/chat/WorkTrace.vue'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -17,7 +17,6 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { CodeBlock, CodeBlockContent } from '@/components/ui/code-block'
-import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible'
 import {
   Trace,
   TraceCollapsible,
@@ -39,7 +38,6 @@ import { usePlugins } from '@/stores/plugins'
 
 import ApprovalCard from './ApprovalCard.vue'
 import ContextMark from './ContextMark.vue'
-import Elapsed from './Elapsed.vue'
 import LineCounts from './LineCounts.vue'
 import { fileDiff, hasActivity, parseArgs, toolInfo } from './toolInfo'
 import ToolInput from './ToolInput.vue'
@@ -115,11 +113,6 @@ const ended = computed(() => {
   return elapsed === undefined ? label : `${label} ${joiner} ${formatDuration(elapsed)}`
 })
 
-const todosDone = computed(() => props.run.todos?.filter((t) => t.status === 'done').length ?? 0)
-const showTodos = computed(
-  () => !!props.run.todos?.length && (open.value || todosDone.value < props.run.todos.length),
-)
-
 const LIVE_LINES = 12
 const expanded = ref<Record<string, boolean>>({})
 const isLive = (item: ToolItem) =>
@@ -166,97 +159,65 @@ async function approvePlan(permission: Permission) {
 
 <template>
   <div class="flex w-full min-w-0 flex-col gap-3">
-    <Collapsible
+    <WorkTrace
       v-if="hasActivity(run)"
       :open="open"
-      class="flex flex-col gap-3"
+      :icon="modeIcon(conversation.agent?.mode)"
+      :title="ended"
+      :since="streaming ? run.startedAt : undefined"
+      :before="run.elapsed"
+      :usage="usage"
       @update:open="toggled = $event"
     >
-      <Trace>
-        <TraceCollapsibleTrigger>
-          <TraceLine>
-            <TraceIcon><component :is="modeIcon(conversation.agent?.mode)" /></TraceIcon>
-            <TraceTitle v-if="streaming && run.startedAt">
-              Working for <Elapsed :since="run.startedAt" :before="run.elapsed ?? 0" />
-            </TraceTitle>
-            <TraceTitle v-else>{{ ended }}</TraceTitle>
-            <TokenUsage v-if="usage" :usage="usage" />
-          </TraceLine>
-        </TraceCollapsibleTrigger>
-      </Trace>
-      <CollapsibleContent class="flex flex-col gap-3 border-l pl-4">
-        <template v-for="segment in activity" :key="'id' in segment ? segment.id : segment.item.id">
-          <ContextMark v-if="segment.kind === 'summary'">Context summarized</ContextMark>
-          <Markdown
-            v-else-if="segment.kind === 'text'"
-            :value="segment.item.text"
-            :streaming="streaming && segment.item === lastItem"
-          />
-          <ChainOfThought
-            v-else-if="segment.kind === 'reasoning'"
-            :text="segment.item.text"
-            :running="streaming && segment.item === lastItem"
-          />
-          <Trace v-else-if="segment.kind === 'tools'">
-            <template v-for="item in segment.items" :key="item.id">
-              <TraceCollapsible
-                :open="expanded[item.id] ?? isLive(item)"
-                @update:open="expanded[item.id] = $event"
-              >
-                <TraceCollapsibleTrigger>
-                  <TraceLine :status="lineStatus(item)">
-                    <TraceIcon><component :is="toolInfo(item).icon" /></TraceIcon>
-                    <TraceTitle
-                      class="truncate"
-                      :class="item.name === 'run_command' && 'font-mono text-xs'"
-                      >{{ toolInfo(item).title }}</TraceTitle
-                    >
-                    <LineCounts :counts="diffStats(item)" />
-                  </TraceLine>
-                </TraceCollapsibleTrigger>
-                <TraceCollapsibleContent>
-                  <ToolInput v-if="diffStats(item)" :item="item" />
-                  <CodeBlock v-else size="sm" :variant="failed(item) ? 'destructive' : 'default'">
-                    <CodeBlockContent wrap class="max-h-72">{{
-                      isLive(item) ? liveOutput(item) : (item.result ?? item.args)
-                    }}</CodeBlockContent>
-                  </CodeBlock>
-                </TraceCollapsibleContent>
-              </TraceCollapsible>
-              <ApprovalCard
-                v-if="item.status === 'awaiting' && item.id in plugins.pending"
-                :item="item"
-              />
-            </template>
-          </Trace>
-        </template>
-      </CollapsibleContent>
-    </Collapsible>
+      <template v-for="segment in activity" :key="'id' in segment ? segment.id : segment.item.id">
+        <ContextMark v-if="segment.kind === 'summary'">Context summarized</ContextMark>
+        <Markdown
+          v-else-if="segment.kind === 'text'"
+          :value="segment.item.text"
+          :streaming="streaming && segment.item === lastItem"
+        />
+        <ChainOfThought
+          v-else-if="segment.kind === 'reasoning'"
+          :text="segment.item.text"
+          :running="streaming && segment.item === lastItem"
+        />
+        <Trace v-else-if="segment.kind === 'tools'">
+          <template v-for="item in segment.items" :key="item.id">
+            <TraceCollapsible
+              :open="expanded[item.id] ?? isLive(item)"
+              @update:open="expanded[item.id] = $event"
+            >
+              <TraceCollapsibleTrigger>
+                <TraceLine :status="lineStatus(item)">
+                  <TraceIcon><component :is="toolInfo(item).icon" /></TraceIcon>
+                  <TraceTitle
+                    class="truncate"
+                    :class="item.name === 'run_command' && 'font-mono text-xs'"
+                    >{{ toolInfo(item).title }}</TraceTitle
+                  >
+                  <LineCounts :counts="diffStats(item)" />
+                </TraceLine>
+              </TraceCollapsibleTrigger>
+              <TraceCollapsibleContent>
+                <ToolInput v-if="diffStats(item)" :item="item" />
+                <CodeBlock v-else size="sm" :variant="failed(item) ? 'destructive' : 'default'">
+                  <CodeBlockContent wrap class="max-h-72">{{
+                    isLive(item) ? liveOutput(item) : (item.result ?? item.args)
+                  }}</CodeBlockContent>
+                </CodeBlock>
+              </TraceCollapsibleContent>
+            </TraceCollapsible>
+            <ApprovalCard
+              v-if="item.status === 'awaiting' && item.id in plugins.pending"
+              :item="item"
+            />
+          </template>
+        </Trace>
+      </template>
+    </WorkTrace>
     <span v-else-if="!streaming && run.status !== 'done'" class="text-sm text-muted-foreground">{{
       ended
     }}</span>
-
-    <div v-if="showTodos" class="flex flex-col gap-1.5 rounded-xl border bg-card px-3 py-2.5">
-      <span class="text-xs text-muted-foreground tabular-nums"
-        >Tasks {{ todosDone }}/{{ run.todos?.length }}</span
-      >
-      <ul class="flex flex-col gap-1">
-        <li
-          v-for="(todo, i) in run.todos"
-          :key="i"
-          class="flex items-start gap-2 text-sm"
-          :class="todo.status === 'done' && 'text-muted-foreground line-through'"
-        >
-          <CheckIcon v-if="todo.status === 'done'" class="mt-0.5 size-4 shrink-0" />
-          <LoaderCircleIcon
-            v-else-if="todo.status === 'active' && streaming"
-            class="mt-0.5 size-4 shrink-0 animate-spin text-primary"
-          />
-          <CircleIcon v-else class="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-          {{ todo.text }}
-        </li>
-      </ul>
-    </div>
 
     <Markdown v-if="answer" :value="answer.text" :streaming="streaming" />
 
