@@ -318,6 +318,7 @@ export interface MessageScrollerContext {
   acquireVisibility: () => void
   releaseVisibility: () => void
   handleContentChange: () => void
+  followEnd: () => boolean
   handleResize: () => void
   scrollToEnd: (options?: { behavior?: ScrollBehavior }) => boolean
   scrollToMessage: (messageId: string, options?: MessageScrollerScrollOptions) => boolean
@@ -690,11 +691,12 @@ function createEngine(props: MessageScrollerProviderProps) {
     capturePrependAnchor()
   }
 
+  function followEnd() {
+    return mode === 'following-bottom' && autoScroll() && scrollToEnd({ behavior: 'auto' })
+  }
+
   function handleResize() {
-    if (mode === 'following-bottom' && autoScroll()) {
-      scrollToEnd({ behavior: 'auto' })
-      return
-    }
+    if (followEnd()) return
     const previousSpacerHeight = spacerHeight
     if (reanchorToAnchoredMessage()) {
       // The reply streaming below the anchor consumes the tail spacer as it
@@ -848,6 +850,7 @@ function createEngine(props: MessageScrollerProviderProps) {
     acquireVisibility,
     releaseVisibility,
     handleContentChange,
+    followEnd,
     handleResize,
     scrollToEnd,
     scrollToMessage,

@@ -17,6 +17,7 @@ const props = withDefaults(
 
 const {
   autoscrolling,
+  followEnd,
   handleResize,
   scrollableAttr,
   setPreserveScrollOnPrepend,
@@ -42,7 +43,7 @@ onMounted(() => {
   if (!viewport || typeof ResizeObserver === 'undefined') return
   resizeObserver = new ResizeObserver(() => {
     window.cancelAnimationFrame(resizeFrame)
-    resizeFrame = window.requestAnimationFrame(handleResize)
+    if (!followEnd()) resizeFrame = window.requestAnimationFrame(handleResize)
   })
   resizeObserver.observe(viewport)
 })
@@ -66,11 +67,12 @@ onBeforeUnmount(() => {
     :data-autoscrolling="autoscrolling ? '' : undefined"
     :class="
       cn(
-        'size-full min-h-0 min-w-0 scroll-fade-b scrollbar-thin scrollbar-gutter-stable overflow-y-auto overscroll-contain contain-content data-autoscrolling:scrollbar-thumb-transparent data-autoscrolling:scrollbar-track-transparent',
+        'size-full min-h-0 min-w-0 scroll-fade-b scrollbar-thin scrollbar-gutter-stable overflow-y-auto overscroll-contain contain-content',
         props.class,
       )
     "
     @scroll="syncAfterScroll()"
+    @pointerdown.self="userScrollIntent()"
     @wheel="userScrollIntent()"
     @touchmove="userScrollIntent()"
     @keydown="onKeyDown"

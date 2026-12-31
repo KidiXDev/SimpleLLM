@@ -10,7 +10,7 @@ const props = defineProps<{
   spacerClass?: HTMLAttributes['class']
 }>()
 
-const { handleContentChange, handleResize, setContentElement, setSpacerElement } =
+const { followEnd, handleContentChange, handleResize, setContentElement, setSpacerElement } =
   useMessageScrollerContext()
 
 const contentRef = useTemplateRef<HTMLElement>('content')
@@ -36,7 +36,7 @@ onMounted(() => {
   if (typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(() => {
       window.cancelAnimationFrame(resizeFrame)
-      resizeFrame = window.requestAnimationFrame(handleResize)
+      if (!followEnd()) resizeFrame = window.requestAnimationFrame(handleResize)
     })
     resizeObserver.observe(content)
   }
