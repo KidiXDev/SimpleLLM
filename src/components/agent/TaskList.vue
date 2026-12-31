@@ -44,7 +44,7 @@ const title = computed(() => (!open.value && props.live && current.value) || 'Ta
           :class="todo.status === 'done' && 'text-muted-foreground line-through'"
           :aria-current="todo.status === 'active' ? 'step' : undefined"
         >
-          <CheckIcon v-if="todo.status === 'done'" class="mt-0.5 size-4 shrink-0" />
+          <CheckIcon v-if="todo.status === 'done'" class="mt-0.5 size-4 shrink-0 animate-pop" />
           <LoaderCircleIcon
             v-else-if="todo.status === 'active' && live"
             class="mt-0.5 size-4 shrink-0 animate-spin text-primary"
