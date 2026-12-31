@@ -52,6 +52,8 @@ function parseTool(v: unknown): ToolStep | null {
     name: v['name'],
     args: text(v['args']),
     round: Number.isInteger(v['round']) ? (v['round'] as number) : 0,
+    ...(Number.isInteger(v['at']) ? { at: v['at'] as number } : {}),
+    ...(Number.isInteger(v['reasoningAt']) ? { reasoningAt: v['reasoningAt'] as number } : {}),
     ...(typeof v['result'] === 'string' ? { result: v['result'] } : {}),
   }
 }

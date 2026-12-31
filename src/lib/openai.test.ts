@@ -124,14 +124,33 @@ describe('readStream', () => {
       { type: 'content', text: 'Hel' },
       { type: 'content', text: 'lo' },
     ])
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       toolCalls: [],
       finishReason: 'stop',
       usage: { prompt: 12, completion: 3 },
     })
   })
 
+  it.each([
+    ['the first token', { completion_tokens: 3 }, 2000],
+    [
+      'the request when reasoning is hidden',
+      { completion_tokens: 3, completion_tokens_details: { reasoning_tokens: 2 } },
+      5000,
+    ],
+  ])('times generation from %s', async (_, usage, generationMs) => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(4000)
+    const result = await readStream(
+      stream(event({ content: 'Hi' }), `data: ${JSON.stringify({ choices: [], usage })}\n`),
+      () => now.mockReturnValue(6000),
+      1000,
+    )
+    now.mockRestore()
+    expect(result.usage?.generationMs).toBe(generationMs)
+  })
+
   it('accumulates tool call deltas by index', async () => {
+    const events: StreamEvent[] = []
     const result = await readStream(
       stream(
         event({
@@ -147,9 +166,13 @@ describe('readStream', () => {
         }),
         event({}, 'tool_calls'),
       ),
-      () => {},
+      (e) => events.push(e),
     )
     expect(result.finishReason).toBe('tool_calls')
+    expect(events.slice(0, 2)).toEqual([
+      { type: 'tool', index: 0, id: 'call_1', name: 'web_search', args: '{"qu' },
+      { type: 'tool', index: 0, id: 'call_1', name: 'web_search', args: '{"query":"x"}' },
+    ])
     expect(result.toolCalls).toEqual([
       {
         id: 'call_1',

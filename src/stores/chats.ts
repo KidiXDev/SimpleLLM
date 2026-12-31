@@ -7,7 +7,7 @@ import { errorText } from '@/lib/notify'
 import { completeChat, streamChat, type ToolDef } from '@/lib/openai'
 import { buildMessages, compactAt, greetings, promptBudget, type PromptContext } from '@/lib/prompt'
 import { cleanTitle, titlePrompt } from '@/lib/title'
-import { runTool, webSearchTool } from '@/lib/tools'
+import { createFileTool, runTool, webSearchTool } from '@/lib/tools'
 import {
   activeVariant,
   newId,
@@ -18,6 +18,7 @@ import {
   type Message,
   type Params,
   type Permission,
+  type ToolStep,
 } from '@/lib/types'
 import { addUsage } from '@/lib/usage'
 import { createSessions, searchSessions } from '@/plugins/host/data'
@@ -31,7 +32,7 @@ import { useProjects } from './projects'
 import { useSettings } from './settings'
 
 const MAX_TOOL_ROUNDS = 3
-const TOOLS_REFUSED = /HTTP 4\d\d: .*\btools?\b/is
+const TOOLS_REFUSED = /HTTP [45]\d\d: .*\btools?\b/is
 const NEW_TITLE = 'New chat'
 
 const fromFlag = (flag: number | null) => (typeof flag === 'number' ? flag === 1 : null)
@@ -438,38 +439,60 @@ export const useChats = defineStore('chats', () => {
         })
         return
       }
+      variant.startedAt = Date.now()
       const search = options.webSearch ? await settings.webSearchConfig() : null
-      const toolRounds = search ? MAX_TOOL_ROUNDS : 0
+      const tools = [
+        ...(search ? [webSearchTool] : []),
+        ...(c.mode === 'chat' ? [createFileTool] : []),
+      ]
+      const toolRounds = tools.length ? MAX_TOOL_ROUNDS : 0
+      const firstRound = (variant.tools?.at(-1)?.round ?? -1) + 1
       for (let round = 0; round <= toolRounds; round++) {
         const offered = round < toolRounds
+        let separator = round && variant.content ? '\n\n' : ''
         const body = {
           model,
           messages: buildMessages(context, history, variant, budget),
           ...options.params,
         }
-        const ask = (tools?: ToolDef[]) =>
-          streamChat(endpoint, { ...body, ...(tools && { tools }) }, controller.signal, (e) => {
-            if (e.type === 'content') variant.content += e.text
-            else variant.reasoning = (variant.reasoning ?? '') + e.text
-          })
-        const { toolCalls, usage } = await ask(offered ? [webSearchTool] : undefined).catch(
-          (e: unknown) => {
-            if (!offered || !TOOLS_REFUSED.test(errorText(e))) throw e
-            return ask()
-          },
-        )
+        const earlier = variant.tools ?? []
+        const calls: ToolStep[] = []
+        const toStep = (call: Pick<ToolStep, 'id' | 'name' | 'args'>): ToolStep => ({
+          ...call,
+          id: call.id || newId(),
+          round: firstRound + round,
+          at: variant.content.length,
+          reasoningAt: variant.reasoning?.length ?? 0,
+        })
+        const ask = (offeredTools?: ToolDef[]) =>
+          streamChat(
+            endpoint,
+            { ...body, ...(offeredTools && { tools: offeredTools }) },
+            controller.signal,
+            (e) => {
+              if (e.type === 'tool') {
+                const { index, id, name, args } = e
+                calls[index] = toStep({ id, name, args })
+                variant.tools = [...earlier, ...calls.filter(Boolean)]
+              } else if (e.type === 'content') {
+                variant.content += separator + e.text
+                separator = ''
+              } else variant.reasoning = (variant.reasoning ?? '') + e.text
+            },
+          )
+        const { toolCalls, usage } = await ask(offered ? tools : undefined).catch((e: unknown) => {
+          if (!offered || !TOOLS_REFUSED.test(errorText(e))) throw e
+          return ask()
+        })
         if (usage) variant.usage = addUsage(variant.usage, usage)
         if (!toolCalls.length || round === toolRounds) break
-        variant.tools ??= []
-        for (const call of toolCalls) {
-          variant.tools.push({
-            id: call.id || newId(),
-            name: call.function.name,
-            args: call.function.arguments,
-            round,
-          })
-          const step = variant.tools.at(-1)
-          if (!step) continue
+        variant.tools = [
+          ...earlier,
+          ...toolCalls.map(({ id, function: { name, arguments: args } }) =>
+            toStep({ id, name, args }),
+          ),
+        ]
+        for (const step of variant.tools.slice(earlier.length)) {
           step.result = await runTool(step.name, step.args, search, controller.signal).catch(
             (e: unknown) => JSON.stringify({ error: errorText(e) }),
           )
@@ -478,6 +501,11 @@ export const useChats = defineStore('chats', () => {
     } catch (e) {
       if (!controller.signal.aborted) variant.error = errorText(e)
     } finally {
+      if (variant.tools) variant.tools = variant.tools.filter((t) => t.result !== undefined)
+      if (variant.startedAt !== undefined) {
+        variant.elapsed = (variant.elapsed ?? 0) + Date.now() - variant.startedAt
+        delete variant.startedAt
+      }
       delete running.value[c.id]
       lastResult.value = { ok: !variant.error, at: Date.now() }
       c.updatedAt = Date.now()
@@ -576,6 +604,7 @@ export const useChats = defineStore('chats', () => {
     const variant = activeVariant(m)
     if (!m.variants.length) m.variants.push(variant)
     variant.content = content
+    for (const tool of variant.tools ?? []) delete tool.at
     await saveMessage(c, m)
   }
 

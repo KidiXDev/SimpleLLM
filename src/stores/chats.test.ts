@@ -5,6 +5,7 @@ import { emptyCard } from '@/lib/cards/card'
 import { execute, select } from '@/lib/db'
 import { search } from '@/lib/firecrawl'
 import { listModels, streamChat } from '@/lib/openai'
+import { createFileTool } from '@/lib/tools'
 import { providerModelIds, unsetOptions, type ChatOptions } from '@/lib/types'
 import { pluginData, pluginFiles } from '@/plugins/host/testData'
 
@@ -277,6 +278,7 @@ describe('chats store', () => {
     await chats.send(c, 'hi')
     expect(vi.mocked(streamChat).mock.calls[0]?.[1]).toEqual({
       model: 'm',
+      tools: [createFileTool],
       messages: [
         { role: 'system', content: 'Be brief' },
         { role: 'user', content: 'hi' },
@@ -312,6 +314,11 @@ describe('chats store', () => {
     await chats.send(c, 'hi')
     expect(stream.mock.calls.map(([, body]) => 'tools' in body)).toEqual([true, false])
     expect(chats.messages[c.id]?.at(-1)?.variants[0]?.content).toBe('Hello!')
+
+    stream.mockClear()
+    refuse('POST /chat/completions returned HTTP 500: tools param requires --jinja flag')
+    await chats.send(c, 'more')
+    expect(stream.mock.calls.map(([, body]) => 'tools' in body)).toEqual([true, false])
 
     refuse('POST /chat/completions returned HTTP 401: Bad key')
     await chats.send(c, 'again')
@@ -359,5 +366,57 @@ describe('chats store', () => {
     } finally {
       stream.mockReset()
     }
+  })
+
+  it('attaches a created file and shows the model its reply in order', async () => {
+    const stream = vi.mocked(streamChat)
+    const args = '{"name":"data.json","content":{"a":1}}'
+    stream.mockImplementationOnce(async (_ep, _body, _signal, onEvent) => {
+      onEvent({ type: 'content', text: 'Here it is.' })
+      return {
+        toolCalls: [
+          { id: 'f', type: 'function', function: { name: 'create_file', arguments: args } },
+        ],
+        finishReason: 'tool_calls',
+        usage: null,
+      }
+    })
+    stream.mockImplementationOnce(async (_ep, _body, _signal, onEvent) => {
+      onEvent({ type: 'content', text: 'Done.' })
+      return { toolCalls: [], finishReason: 'stop', usage: null }
+    })
+    const chats = useChats()
+    const c = chats.create({ private: true })
+    c.webSearch = false
+    await chats.send(c, 'give me json')
+
+    const variant = chats.messages[c.id]?.[1]?.variants[0]
+    expect(variant?.content).toBe('Here it is.\n\nDone.')
+    expect(variant?.tools).toMatchObject([
+      { name: 'create_file', result: '{"created":"data.json"}' },
+    ])
+    expect(stream.mock.lastCall?.[1].messages.slice(-2)).toMatchObject([
+      { role: 'assistant', content: 'Here it is.', tool_calls: [{ id: 'f' }] },
+      { role: 'tool', tool_call_id: 'f' },
+    ])
+  })
+
+  it('shows a file while it is written and drops it when the reply is stopped', async () => {
+    const stream = vi.mocked(streamChat)
+    const chats = useChats()
+    const c = chats.create({ private: true })
+    const variant = () => chats.messages[c.id]?.[1]?.variants[0]
+    stream.mockImplementationOnce(async (_ep, _body, _signal, onEvent) => {
+      onEvent({ type: 'content', text: 'Sure.' })
+      const call = { type: 'tool', index: 0, id: 'f', name: 'create_file' } as const
+      onEvent({ ...call, args: '{"name":' })
+      onEvent({ ...call, args: '{"name":"a.csv"' })
+      expect(variant()?.tools).toMatchObject([{ id: 'f', args: '{"name":"a.csv"', at: 5 }])
+      chats.stop(c.id)
+      throw new Error('aborted')
+    })
+    await chats.send(c, 'csv please')
+    expect(variant()).toMatchObject({ content: 'Sure.', tools: [] })
+    expect(variant()?.error).toBeUndefined()
   })
 })

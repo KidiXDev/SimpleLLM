@@ -36,7 +36,9 @@ export interface ChatBody {
   [param: string]: unknown
 }
 
-export type StreamEvent = { type: 'content' | 'reasoning'; text: string }
+export type StreamEvent =
+  | { type: 'content' | 'reasoning'; text: string }
+  | { type: 'tool'; index: number; id: string; name: string; args: string }
 
 export interface StreamResult {
   toolCalls: ApiToolCall[]
@@ -60,7 +62,11 @@ interface Chunk {
     }
     finish_reason?: string | null
   }[]
-  usage?: { prompt_tokens?: number; completion_tokens?: number } | null
+  usage?: {
+    prompt_tokens?: number
+    completion_tokens?: number
+    completion_tokens_details?: { reasoning_tokens?: number } | null
+  } | null
   error?: { message?: string }
 }
 
@@ -86,24 +92,37 @@ export async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator
 export async function readStream(
   body: ReadableStream<Uint8Array>,
   onEvent: (event: StreamEvent) => void,
+  requestedAt = performance.now(),
 ): Promise<StreamResult> {
   const calls: ApiToolCall[] = []
   let finishReason: string | null = null
   let usage: Usage | null = null
+  let firstTokenAt: number | undefined
+  let reasoningStreamed = false
   for await (const data of sseData(body)) {
     const chunk = JSON.parse(data) as Chunk
     if (chunk.error) throw new Error(chunk.error.message ?? 'Stream error')
     if (chunk.usage) {
+      const reasoningHidden =
+        !reasoningStreamed && !!chunk.usage.completion_tokens_details?.reasoning_tokens
+      const startedAt = reasoningHidden ? requestedAt : firstTokenAt
       usage = {
         prompt: chunk.usage.prompt_tokens ?? 0,
         completion: chunk.usage.completion_tokens ?? 0,
+        ...(startedAt !== undefined && { generationMs: performance.now() - startedAt }),
       }
     }
     const choice = chunk.choices?.[0]
     if (!choice) continue
     const delta = choice.delta
     const reasoning = delta?.reasoning_content ?? delta?.reasoning
-    if (reasoning) onEvent({ type: 'reasoning', text: reasoning })
+    if (reasoning || delta?.content || delta?.tool_calls?.length) {
+      firstTokenAt ??= performance.now()
+    }
+    if (reasoning) {
+      reasoningStreamed = true
+      onEvent({ type: 'reasoning', text: reasoning })
+    }
     if (delta?.content) onEvent({ type: 'content', text: delta.content })
     for (const part of delta?.tool_calls ?? []) {
       const call = (calls[part.index] ??= {
@@ -114,6 +133,8 @@ export async function readStream(
       if (part.id) call.id = part.id
       call.function.name += part.function?.name ?? ''
       call.function.arguments += part.function?.arguments ?? ''
+      const { name, arguments: args } = call.function
+      onEvent({ type: 'tool', index: part.index, id: call.id, name, args })
     }
     finishReason = choice.finish_reason ?? finishReason
   }
@@ -167,13 +188,14 @@ export async function streamChat(
   signal: AbortSignal,
   onEvent: (event: StreamEvent) => void,
 ): Promise<StreamResult> {
+  const requestedAt = performance.now()
   const res = await request(ep, '/chat/completions', {
     method: 'POST',
     body: JSON.stringify({ ...body, stream: true, stream_options: { include_usage: true } }),
     signal,
   })
   if (!res.body) throw new Error('Empty response')
-  return readStream(res.body, onEvent)
+  return readStream(res.body, onEvent, requestedAt)
 }
 
 export async function completeChat(
