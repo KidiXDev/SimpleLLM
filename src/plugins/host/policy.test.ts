@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import type { Permission } from '@/lib/types'
 
-import { decide, offered, validateArgs, type PermissionRequest, type RequestKind } from './policy'
+import {
+  decide,
+  isLooping,
+  offered,
+  validateArgs,
+  type PermissionRequest,
+  type RequestKind,
+} from './policy'
 
 const only = (kind: RequestKind, permission: Permission) =>
   decide(permission, [{ kind }], []).decision
@@ -75,5 +82,17 @@ describe('policy', () => {
     expect(validateArgs(schema, '{"path":"x","mode":"c"}')).toEqual({
       error: 'mode must be one of a, b',
     })
+  })
+})
+
+describe('isLooping', () => {
+  it('finds the same call, or the same few calls, made three times in a row', () => {
+    expect(isLooping(['x', 'a', 'a', 'a'])).toBe(true)
+    expect(isLooping(['x', 'a', 'b', 'a', 'b', 'a', 'b'])).toBe(true)
+  })
+
+  it('leaves work alone that comes back to the same call', () => {
+    expect(isLooping(['a', 'a'])).toBe(false)
+    expect(isLooping(['edit 1', 'test', 'edit 2', 'test', 'edit 3', 'test'])).toBe(false)
   })
 })

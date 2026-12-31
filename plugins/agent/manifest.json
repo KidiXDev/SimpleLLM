@@ -37,14 +37,6 @@
         ]
       },
       {
-        "key": "maxSteps",
-        "label": "Max steps",
-        "type": "number",
-        "default": 50,
-        "min": 1,
-        "max": 200
-      },
-      {
         "key": "commandTimeout",
         "label": "Command timeout (s)",
         "type": "number",

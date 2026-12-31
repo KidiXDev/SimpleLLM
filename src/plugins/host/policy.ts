@@ -81,6 +81,19 @@ export function decide(
   return { decision, reasons: [...new Set(reasons)], always }
 }
 
+const LOOP_ROUNDS = 3
+const MAX_LOOP_LENGTH = 5
+
+/** Whether the latest calls are the same one, or the same few in turn, made several times. */
+export function isLooping(calls: readonly string[]): boolean {
+  for (let length = 1; length <= MAX_LOOP_LENGTH; length++) {
+    const recent = calls.slice(-length * LOOP_ROUNDS)
+    if (recent.length < length * LOOP_ROUNDS) return false
+    if (recent.every((call, i) => call === recent[i % length])) return true
+  }
+  return false
+}
+
 const TYPE_CHECKS: Record<JsonSchema['properties'][string]['type'], (v: unknown) => boolean> = {
   string: (v) => typeof v === 'string',
   number: (v) => typeof v === 'number' && Number.isFinite(v),

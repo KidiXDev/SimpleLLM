@@ -200,7 +200,7 @@ describe('plugin registry', () => {
     const row = {
       id: 'simplellm.agent',
       enabled: 1,
-      settings_json: '{"maxSteps":7}',
+      settings_json: '{"commandTimeout":7}',
       granted_json: '["model","workspace:read","workspace:write","process:exec","web"]',
     }
     vi.mocked(select).mockImplementation(async (sql: string) =>
@@ -210,24 +210,24 @@ describe('plugin registry', () => {
     const plugins = usePlugins()
     await plugins.load()
     expect(plugins.status('simplellm.agent')).toBe('on')
-    expect(plugins.setting('simplellm.agent', 'maxSteps')).toBe(7)
-    expect(JSON.parse(pluginFiles.get(file) ?? '')).toEqual({ maxSteps: 7 })
+    expect(plugins.setting('simplellm.agent', 'commandTimeout')).toBe(7)
+    expect(JSON.parse(pluginFiles.get(file) ?? '')).toEqual({ commandTimeout: 7 })
     expect(vi.mocked(execute).mock.calls.map(([sql]) => sql)).toEqual([
       "UPDATE plugin_state SET settings_json = '{}' WHERE id = $1",
     ])
 
-    pluginFiles.set(file, '\uFEFF{"maxSteps": 9, "mine": 1}')
+    pluginFiles.set(file, '\uFEFF{"commandTimeout": 9, "mine": 1}')
     await Promise.all([
-      plugins.saveSetting('simplellm.agent', 'commandTimeout', 30),
+      plugins.saveSetting('simplellm.agent', 'instructions', 'Be brief'),
       plugins.setSkill('simplellm.agent', 'init', false),
     ])
     expect(JSON.parse(pluginFiles.get(file) ?? '')).toEqual({
-      maxSteps: 9,
+      commandTimeout: 9,
       mine: 1,
-      commandTimeout: 30,
+      instructions: 'Be brief',
       'skill:init': false,
     })
-    expect(plugins.setting('simplellm.agent', 'maxSteps')).toBe(9)
+    expect(plugins.setting('simplellm.agent', 'commandTimeout')).toBe(9)
   })
 
   it('does not start a plugin whose config is broken, and leaves the file alone', async () => {
@@ -238,7 +238,9 @@ describe('plugin registry', () => {
       `${file} is not valid JSON`,
     )
     expect(plugins.activeModes).toEqual([])
-    await expect(plugins.saveSetting('simplellm.agent', 'maxSteps', 5)).rejects.toThrow('not valid')
+    await expect(plugins.saveSetting('simplellm.agent', 'commandTimeout', 5)).rejects.toThrow(
+      'not valid',
+    )
     expect(pluginFiles.get(file)).toBe('{"permission": "manual",}')
   })
 

@@ -332,9 +332,7 @@ describe('agent runs', () => {
     const sending = chats.send(c, 'go')
     const id = await approveNext(plugins)
     expect(toolItems(chats, c.id)).toHaveLength(3)
-    expect(toolItems(chats, c.id)[2]?.approval?.reasons).toEqual([
-      'Same call several times in a row',
-    ])
+    expect(toolItems(chats, c.id)[2]?.approval?.reasons).toEqual(['Repeating the same calls'])
     plugins.answer(id, 'deny', 'stop looping')
     await sending
     expect(lastRun(chats, c.id)?.run?.status).toBe('done')

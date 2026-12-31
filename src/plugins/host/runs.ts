@@ -40,6 +40,7 @@ import type { FileChange } from './changes'
 import { createWorkspace, type Workspace } from './folders'
 import {
   decide,
+  isLooping,
   offered,
   REQUIRED_PERMISSION,
   validateArgs,
@@ -69,9 +70,7 @@ export interface RunInput {
   persist: (message?: Message) => Promise<void>
 }
 
-const HARD_STEP_LIMIT = 200
 const MAX_RESULT_CHARS = 30_000
-const REPEAT_LIMIT = 3
 const MAX_MENTIONS = 20
 const MIN_TURNS_TO_COMPACT = 2
 const MAX_TRANSCRIPT_RESULT = 2_000
@@ -228,13 +227,11 @@ export async function runMode(input: RunInput): Promise<void> {
   run.startedAt = Date.now()
 
   const search = settings.chatOptions(c).webSearch ? await settings.webSearchConfig() : null
-  const maxSteps = Math.min(Number(plugins.setting(manifest.id, 'maxSteps')) || 50, HARD_STEP_LIMIT)
   const timeout = Number(plugins.setting(manifest.id, 'commandTimeout')) || 120
   const rules = await plugins.loadRules(c)
   const reads = new Map<string, number>()
   const recent: string[] = []
   let turn = lastTurn(run)
-  let steps = 0
   let lastPrompt = run.context ?? 0
   let canCompact = true
   if (root) await takeCheckpoints(c, workspace, run)
@@ -264,6 +261,7 @@ export async function runMode(input: RunInput): Promise<void> {
     })
 
   function append(t: number, e: StreamEvent) {
+    if (e.type === 'tool') return
     const type = e.type === 'content' ? 'text' : 'reasoning'
     const last = run.items.at(-1)
     if (last && last.turn === t && last.type === type) last.text += e.text
@@ -351,11 +349,9 @@ export async function runMode(input: RunInput): Promise<void> {
 
   function requestsFor(spec: HostToolSpec, args: Record<string, unknown>, key: string) {
     const requests = spec.requests?.(args, workspace) ?? EFFECT_REQUESTS[spec.effect]
-    const previous = recent.slice(-(REPEAT_LIMIT - 1))
     recent.push(key)
-    const looping = previous.length === REPEAT_LIMIT - 1 && previous.every((k) => k === key)
-    return looping
-      ? [...requests, { kind: 'repeat' as const, reason: 'Same call several times in a row' }]
+    return isLooping(recent)
+      ? [...requests, { kind: 'repeat' as const, reason: 'Repeating the same calls' }]
       : requests
   }
 
@@ -425,7 +421,6 @@ export async function runMode(input: RunInput): Promise<void> {
   }
 
   async function call(toolCall: ToolCall, caller: PluginManifest): Promise<ToolOutcome> {
-    if (++steps > maxSteps) throw new Error(`Stopped after ${maxSteps} steps`)
     const effect = plugins.tools[toolCall.name]?.spec.effect ?? 'none'
     run.items.push({ ...toolCall, turn, type: 'tool', effect, status: 'running' })
     const item = run.items.at(-1) as ToolItem
