@@ -2,9 +2,10 @@ import type { Channel, InvokeArgs, InvokeOptions } from '@tauri-apps/api/core'
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 
 import type { ChatBody } from '@/lib/openai'
-import { pluginData } from '@/plugins/host/testData'
+import { pluginData, pluginFiles } from '@/plugins/host/testData'
 
 import * as files from './files'
+import { reply } from './mcp'
 import { answer, json, type FakeResponse } from './model'
 import { DEMO_FOLDER, scenarios } from './scenarios'
 
@@ -30,6 +31,19 @@ const AGENT = {
   settings_json: '{}',
   granted_json: '["model","workspace:read","workspace:write","process:exec","web"]',
 }
+
+const MCP = {
+  id: 'simplellm.mcp',
+  enabled: 1,
+  settings_json: '{}',
+  granted_json: '["process:exec","web"]',
+}
+
+const MCP_SERVERS = JSON.stringify(
+  { mcpServers: { tickets: { command: 'demo-tickets' } } },
+  null,
+  2,
+)
 
 const SEARCH_RESULTS = ['rain', 'weather'].map((name) => ({
   url: `https://example.com/${name}`,
@@ -89,7 +103,7 @@ async function http(cmd: string, args: InvokeArgs | undefined, options?: InvokeO
 
 function select(query: string): unknown[] {
   if (query.includes('FROM providers')) return [PROVIDER]
-  if (query.includes('FROM plugin_state')) return [AGENT]
+  if (query.includes('FROM plugin_state')) return [AGENT, MCP]
   return []
 }
 
@@ -110,10 +124,24 @@ interface Args {
   depth: number
   from: string
   onOutput: Channel<string>
+  id: string
+  text: string
+  onEvent: Channel<object>
   trees?: { from: string; to?: string }
 }
 
 const nothing = () => null
+
+const programs = new Map<string, { output: Channel<object>; sent: number }>()
+
+function writeProgram(id: string, text: string) {
+  const program = programs.get(id)
+  const line = reply(text)
+  if (program && line) {
+    internals().runCallback(program.output.id, { index: program.sent++, message: { line } })
+  }
+  return null
+}
 
 const COMMANDS: Record<string, (args: Args) => unknown> = {
   'plugin:sql|load': () => 'db',
@@ -144,6 +172,9 @@ const COMMANDS: Record<string, (args: Args) => unknown> = {
   snapshot_delete: nothing,
   proc_run: ({ onOutput }) => runCommand(onOutput),
   proc_kill: nothing,
+  program_start: ({ id, onEvent }) => void programs.set(id, { output: onEvent, sent: 0 }),
+  program_write: ({ id, text }) => writeProgram(id, text),
+  program_stop: ({ id }) => void programs.delete(id),
   ws_read: ({ root, path }) => files.read(root, path),
   ws_write: ({ root, path, content }) => files.write(root, path, content),
   ws_list: ({ root, path, depth }) => files.list(root, path, depth),
@@ -161,6 +192,7 @@ function handle(cmd: string, args?: InvokeArgs): unknown {
 }
 
 export function installBackend() {
+  pluginFiles.set('simplellm.mcp/config.json', JSON.stringify({ servers: MCP_SERVERS }))
   mockWindows('main')
   mockIPC(handle, { shouldMockEvents: true })
   const { invoke } = internals()

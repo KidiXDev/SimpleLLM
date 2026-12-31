@@ -182,6 +182,19 @@ export const scenarios: Record<string, Scenario> = {
       { text: 'Fixed and pushed.' },
     ],
   },
+  mcp: {
+    about: 'Asks before it calls the tool of an MCP server',
+    prompt: 'Open a ticket for the leap year bug',
+    permission: 'manual',
+    turns: [
+      {
+        calls: [
+          ['mcp__tickets__create', { path: 'src/date.ts', title: 'isLeapYear(1900) is wrong' }],
+        ],
+      },
+      { text: 'I opened ticket **#7**.' },
+    ],
+  },
   plan: {
     about: 'Ends with a plan to approve',
     prompt: 'Plan the leap year fix',
