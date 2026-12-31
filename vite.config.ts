@@ -29,7 +29,7 @@ export default defineConfig({
     },
   },
   lint: {
-    ignorePatterns: ['dist/**', 'src-tauri/**', 'examples/**'],
+    ignorePatterns: ['dist/**', 'src-tauri/**', 'examples/**', 'scripts/**'],
     plugins: ['typescript', 'vue', 'import', 'unicorn', 'oxc'],
     categories: {
       correctness: 'error',
