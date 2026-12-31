@@ -78,12 +78,23 @@ export const add = (a: number, b: number) => a + b
 
 $$e = mc^2$$`
 
+const PARAGRAPHS = Array.from(
+  { length: 14 },
+  (_, i) =>
+    `Part ${i + 1} goes on for a few lines, so that the page has to scroll while the words arrive. It says little, but it says it at length, and it wraps at every width the window can have.`,
+).join('\n\n')
+
 /** The name of a scenario is also the name of the model that plays it. */
 export const scenarios: Record<string, Scenario> = {
   chat: {
     about: 'Thinking, then every kind of Markdown',
     prompt: 'Show me some formatting',
     turns: [{ reasoning: 'A sample of each element will do.', text: MARKDOWN }],
+  },
+  long: {
+    about: 'Long thinking and a long answer, to watch the page scroll',
+    prompt: 'Explain it at length',
+    turns: [{ reasoning: PARAGRAPHS, text: PARAGRAPHS }],
   },
   search: {
     about: 'Two web searches, then an answer',
