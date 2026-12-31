@@ -13,7 +13,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
-import { DEFAULT_ROLEPLAY_PROMPT } from '@/lib/prompt'
+import { DEFAULT_CHAT_PROMPT, DEFAULT_ROLEPLAY_PROMPT } from '@/lib/prompt'
 import { newId, type Conversation } from '@/lib/types'
 import { useChats } from '@/stores/chats'
 import { useSettings } from '@/stores/settings'
@@ -108,7 +108,9 @@ async function saveWorkspace() {
           :prompt-placeholder="
             conversation.mode === 'roleplay'
               ? DEFAULT_ROLEPLAY_PROMPT
-              : 'You are a helpful assistant.'
+              : conversation.mode === 'chat'
+                ? DEFAULT_CHAT_PROMPT
+                : ''
           "
           @update="update"
         />

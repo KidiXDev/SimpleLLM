@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import { normalizeCard } from './cards/card'
-import { AUTO_COMPACT_TOKENS, buildMessages, compactAt, fitToolResults, greetings } from './prompt'
+import {
+  AUTO_COMPACT_TOKENS,
+  buildMessages,
+  compactAt,
+  DEFAULT_CHAT_PROMPT,
+  fitToolResults,
+  greetings,
+} from './prompt'
 import { unsetOptions, type Conversation, type Message, type Params } from './types'
 
 const conversation = (patch: Partial<Conversation> = {}): Conversation => ({
@@ -52,6 +59,9 @@ describe('compactAt', () => {
   })
 })
 
+const emptyChat = (own: Partial<Conversation>) =>
+  buildMessages({ conversation: conversation(own) }, []).map((m) => m.content)
+
 describe('buildMessages', () => {
   it('builds a plain chat with images and tool rounds', () => {
     const history: Message[] = [
@@ -90,6 +100,12 @@ describe('buildMessages', () => {
         { role: 'assistant', content: 'answer' },
       ],
     )
+  })
+
+  it('uses the default prompt only in chats without their own', () => {
+    expect(emptyChat({})).toEqual([DEFAULT_CHAT_PROMPT])
+    expect(emptyChat({ systemPrompt: 'sys' })).toEqual(['sys'])
+    expect(emptyChat({ mode: 'agent' })).toEqual([])
   })
 
   it('builds roleplay prompts with card, persona, lore and post-history', () => {
@@ -192,7 +208,7 @@ describe('agent runs in prompts', () => {
         active: 0,
       },
     ]
-    const out = buildMessages({ conversation: conversation() }, history)
+    const out = buildMessages({ conversation: conversation({ mode: 'agent' }) }, history)
     expect(out).toEqual([
       { role: 'user', content: 'go' },
       {

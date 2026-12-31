@@ -16,6 +16,7 @@ import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { errorText, reportError } from '@/lib/notify'
+import { DEFAULT_CHAT_PROMPT } from '@/lib/prompt'
 import { unsetOptions, type Provider } from '@/lib/types'
 import { useSettings } from '@/stores/settings'
 
@@ -151,7 +152,7 @@ async function submit() {
               :options="defaults"
               :inherited="{}"
               auto-compact
-              prompt-placeholder="You are a helpful assistant."
+              :prompt-placeholder="DEFAULT_CHAT_PROMPT"
               @update="Object.assign(defaults, $event)"
             />
           </TabsContent>

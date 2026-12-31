@@ -2,6 +2,7 @@ import type { CardData } from './cards/card'
 import { activeEntries } from './cards/lorebook'
 import { applyMacros } from './cards/macros'
 import type { ApiMessage, ContentPart } from './openai'
+import { replyRounds } from './steps'
 import {
   activeVariant,
   type Conversation,
@@ -11,6 +12,7 @@ import {
   type Project,
   type ProjectFile,
   type ResolvedOptions,
+  type ToolStep,
   type Variant,
 } from './types'
 
@@ -24,12 +26,28 @@ export interface PromptContext {
 
 const fileBlock = (name: string, content: string) => `<file name="${name}">\n${content}\n</file>`
 
+export const DEFAULT_CHAT_PROMPT = [
+  'You are a knowledgeable, direct assistant in a desktop chat app.',
+  '- Reply in the language of the user. Start with the answer, not with a preamble or a repeat of the question.',
+  '- Match the length to the request: a short question gets a short answer, a complex one gets a complete and organized answer.',
+  '- Be accurate. Say when you are unsure, and never invent facts, quotes, links or sources.',
+  '- When a request is unclear, make the most likely assumption and state it. Ask only when a wrong guess would waste the work.',
+  '- Use Markdown where it helps reading: fenced code blocks with a language, tables for comparisons, lists for steps, and LaTeX between $ signs for math. Write normal prose otherwise.',
+  '- Give code that is complete and ready to run, without placeholders.',
+].join('\n')
+
 export const DEFAULT_ROLEPLAY_PROMPT =
   "Write {{char}}'s next reply in a fictional chat between {{char}} and {{user}}. Stay in character, be descriptive and proactive, and never write {{user}}'s actions or dialogue."
 
 const userName = (ctx: PromptContext) => ctx.persona?.name || 'User'
 
 export const SUMMARY_PREFIX = 'Summary of my work on this task so far:\n\n'
+
+const toolCall = ({ id, name, args }: Pick<ToolStep, 'id' | 'name' | 'args'>) => ({
+  id,
+  type: 'function' as const,
+  function: { name, arguments: args },
+})
 
 function expandRun(run: AgentRun): ApiMessage[] {
   const out: ApiMessage[] = run.summary
@@ -45,13 +63,7 @@ function expandRun(run: AgentRun): ApiMessage[] {
     out.push({
       role: 'assistant',
       content: text || null,
-      ...(steps.length && {
-        tool_calls: steps.map((s) => ({
-          id: s.id,
-          type: 'function' as const,
-          function: { name: s.name, arguments: s.args },
-        })),
-      }),
+      ...(steps.length && { tool_calls: steps.map(toolCall) }),
     })
     for (const s of steps) out.push({ role: 'tool', tool_call_id: s.id, content: s.result ?? '' })
   }
@@ -61,22 +73,15 @@ function expandRun(run: AgentRun): ApiMessage[] {
 function expandVariant(variant: Variant): ApiMessage[] {
   if (variant.run) return expandRun(variant.run)
   const out: ApiMessage[] = []
-  const tools = variant.tools ?? []
-  const rounds = [...new Set(tools.map((t) => t.round))]
-  for (const round of rounds) {
-    const steps = tools.filter((t) => t.round === round)
+  for (const { text, tools } of replyRounds(variant)) {
+    if (!text && !tools.length) continue
     out.push({
       role: 'assistant',
-      content: null,
-      tool_calls: steps.map((s) => ({
-        id: s.id,
-        type: 'function',
-        function: { name: s.name, arguments: s.args },
-      })),
+      content: text || null,
+      ...(tools.length && { tool_calls: tools.map(toolCall) }),
     })
-    for (const s of steps) out.push({ role: 'tool', tool_call_id: s.id, content: s.result ?? '' })
+    for (const t of tools) out.push({ role: 'tool', tool_call_id: t.id, content: t.result ?? '' })
   }
-  if (variant.content) out.push({ role: 'assistant', content: variant.content })
   return out
 }
 
@@ -92,12 +97,14 @@ function userContent(m: Message): string | ContentPart[] {
 }
 
 function chatSystem(ctx: PromptContext): string {
-  const project = ctx.project
+  const { project, conversation } = ctx
+  const useDefault = conversation.mode === 'chat' && !conversation.systemPrompt
   return [
     ctx.preamble,
+    useDefault && DEFAULT_CHAT_PROMPT,
     project?.instructions,
     ...(project?.files.map((f) => fileBlock(f.name, f.content)) ?? []),
-    ctx.conversation.systemPrompt,
+    conversation.systemPrompt,
   ]
     .filter(Boolean)
     .join('\n\n')
