@@ -6,19 +6,16 @@ import { computed } from 'vue'
 import {
   CodeBlock,
   CodeBlockActions,
-  CodeBlockContent,
   CodeBlockCopyButton,
   CodeBlockHeader,
-  CodeBlockLine,
   CodeBlockTitle,
-  CodeBlockToken,
-  useHighlightedCode,
 } from '@/components/ui/code-block'
+
+import HighlightedCode from './HighlightedCode.vue'
 
 const props = defineProps<{ __node?: ElementNode; language?: string; filename?: string }>()
 
 const code = computed(() => (props.__node ? textContent(props.__node) : ''))
-const lines = useHighlightedCode(code, () => props.language ?? '')
 </script>
 
 <template>
@@ -29,10 +26,6 @@ const lines = useHighlightedCode(code, () => props.language ?? '')
         <CodeBlockCopyButton :value="code" />
       </CodeBlockActions>
     </CodeBlockHeader>
-    <CodeBlockContent>
-      <CodeBlockLine v-for="(line, i) in lines" :key="i">
-        <CodeBlockToken v-for="(token, j) in line" :key="j" :token="token" />
-      </CodeBlockLine>
-    </CodeBlockContent>
+    <HighlightedCode :code="code" :language="language ?? ''" />
   </CodeBlock>
 </template>
