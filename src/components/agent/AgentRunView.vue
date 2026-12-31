@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { FileIcon, Undo2Icon } from '@lucide/vue'
+import { refDebounced } from '@vueuse/core'
 import { computed, ref } from 'vue'
 
 import ChainOfThought from '@/components/chat/ChainOfThought.vue'
@@ -114,9 +115,17 @@ const ended = computed(() => {
 })
 
 const LIVE_LINES = 12
+const OPEN_DELAY = 500
 const expanded = ref<Record<string, boolean>>({})
 const isLive = (item: ToolItem) =>
   item.name === 'run_command' && item.status === 'running' && !!item.result
+const liveIds = computed(() =>
+  props.run.items
+    .filter((i) => i.type === 'tool' && isLive(i))
+    .map((i) => i.id)
+    .join(' '),
+)
+const lastingIds = refDebounced(liveIds, OPEN_DELAY)
 const liveOutput = (item: ToolItem) => item.result?.split('\n').slice(-LIVE_LINES).join('\n')
 
 function diffStats(item: ToolItem) {
@@ -184,7 +193,7 @@ async function approvePlan(permission: Permission) {
         <Trace v-else-if="segment.kind === 'tools'">
           <template v-for="item in segment.items" :key="item.id">
             <TraceCollapsible
-              :open="expanded[item.id] ?? isLive(item)"
+              :open="expanded[item.id] ?? (isLive(item) && lastingIds.includes(item.id))"
               @update:open="expanded[item.id] = $event"
             >
               <TraceCollapsibleTrigger>

@@ -1,19 +1,27 @@
 <script setup lang="ts">
 import { ArrowDownIcon, ArrowUpIcon } from '@lucide/vue'
-import { TransitionPresets, usePreferredReducedMotion, useTransition } from '@vueuse/core'
+import {
+  refThrottled,
+  TransitionPresets,
+  usePreferredReducedMotion,
+  useTransition,
+} from '@vueuse/core'
 import { computed } from 'vue'
 
 import { formatTokens } from '@/lib/numbers'
+
+const COUNT_INTERVAL = 120
 
 const props = defineProps<{ direction: 'up' | 'down'; value: number }>()
 
 const motion = usePreferredReducedMotion()
 const reduced = computed(() => motion.value === 'reduce')
-const shown = useTransition(() => props.value, {
+const count = useTransition(() => props.value, {
   duration: 700,
   easing: TransitionPresets.easeOutExpo,
   disabled: reduced,
 })
+const shown = refThrottled(count, COUNT_INTERVAL)
 </script>
 
 <template>

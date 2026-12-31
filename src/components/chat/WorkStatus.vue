@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { refThrottled } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
 
 import Elapsed from '@/components/agent/Elapsed.vue'
@@ -7,9 +8,14 @@ import { currentWork } from '@/lib/work'
 
 import TokenCount from './TokenCount.vue'
 
+const MIN_LABEL_TIME = 1000
+
 const props = defineProps<{ variant: Variant; tokens: number | undefined }>()
 
-const work = computed(() => currentWork(props.variant))
+const work = refThrottled(
+  computed(() => currentWork(props.variant)),
+  MIN_LABEL_TIME,
+)
 const startedAt = ref(Date.now())
 watch(
   () => work.value.id,
