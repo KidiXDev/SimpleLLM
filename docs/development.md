@@ -73,7 +73,7 @@ Use [conventional commits](https://www.conventionalcommits.org/), such as `feat(
    git push origin v0.2.0
    ```
 
-The [release workflow](../.github/workflows/release.yml) builds the packages for Windows, macOS and Linux, writes the release notes and publishes the release once all of them succeed. Installed apps then offer the update. A tag with a dash, such as `v0.2.0-beta.1`, becomes a pre-release, which installed apps are not offered.
+The [release workflow](../.github/workflows/release.yml) builds the packages for Windows, macOS and Linux, writes the release notes and publishes the release once all of them succeed. Installed apps then offer the update. A tag with a dash, such as `v0.2.0-beta.1`, becomes a pre-release, which installed apps are not offered. Until the first version without a dash is out, they are published as normal releases, so that installed apps can update.
 
 ### Update signing
 

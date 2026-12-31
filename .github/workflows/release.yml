@@ -104,6 +104,7 @@ jobs:
           node scripts/update-manifest.mjs out "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY" "$notes"
           rm out/*.sig
           options=()
-          if [[ "$GITHUB_REF_NAME" == *-* ]]; then options+=(--prerelease); fi
+          # Installed apps only find the latest release, and GitHub never picks a pre-release for it.
+          if [[ "$GITHUB_REF_NAME" == *-* ]] && git tag --list 'v*' | grep -qv -- -; then options+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" out/* --verify-tag \
             --title "SimpleLLM $GITHUB_REF_NAME" --notes-file "$notes" "${options[@]}"
