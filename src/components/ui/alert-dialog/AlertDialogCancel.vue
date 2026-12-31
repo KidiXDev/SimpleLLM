@@ -2,7 +2,7 @@
 import { reactiveOmit } from '@vueuse/core'
 import { cn } from 'cn'
 import type { AlertDialogCancelProps } from 'reka-ui'
-import { AlertDialogCancel } from 'reka-ui'
+import { DialogClose } from 'reka-ui'
 import type { HTMLAttributes } from 'vue'
 
 import type { ButtonVariants } from '@/components/ui/button'
@@ -26,11 +26,11 @@ const delegatedProps = reactiveOmit(props, 'class', 'variant', 'size')
 </script>
 
 <template>
-  <AlertDialogCancel
+  <DialogClose
     data-slot="alert-dialog-cancel"
     v-bind="delegatedProps"
     :class="cn('', buttonVariants({ variant, size }), props.class)"
   >
     <slot />
-  </AlertDialogCancel>
+  </DialogClose>
 </template>
