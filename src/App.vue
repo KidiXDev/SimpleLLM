@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 
 import AppSidebar from '@/components/AppSidebar.vue'
@@ -49,6 +49,13 @@ function interceptLinks(event: MouseEvent) {
   openExternal(href)
 }
 
+const modals = useTemplateRef('modals')
+
+// reka-ui closes a modal on any pointerdown outside it that reaches the document.
+function keepModalOpen(event: PointerEvent) {
+  if (modals.value?.childElementCount) event.stopPropagation()
+}
+
 // Keeps the webview's Reload/Inspect menu away, but leaves it for text editing and selections.
 function suppressNativeMenu(event: MouseEvent) {
   const target = event.target as HTMLElement | null
@@ -60,7 +67,7 @@ function suppressNativeMenu(event: MouseEvent) {
 
 <template>
   <TooltipProvider :delay-duration="400">
-    <TitleBar />
+    <TitleBar @pointerdown="keepModalOpen" />
     <SidebarProvider
       class="h-svh min-h-0 pt-(--titlebar-height)"
       @click.capture="interceptLinks"
@@ -75,5 +82,10 @@ function suppressNativeMenu(event: MouseEvent) {
     </SidebarProvider>
     <CommandPalette v-if="ready" />
     <Toaster rich-colors />
+    <div
+      id="modals"
+      ref="modals"
+      class="pointer-events-none fixed inset-x-0 top-(--titlebar-height) bottom-0 z-50 transform-gpu overflow-hidden"
+    />
   </TooltipProvider>
 </template>

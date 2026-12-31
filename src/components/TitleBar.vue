@@ -29,7 +29,7 @@ const controlClass =
 <template>
   <header
     data-tauri-drag-region
-    class="fixed inset-x-0 top-0 z-20 flex h-(--titlebar-height) items-center bg-sidebar select-none"
+    class="pointer-events-auto fixed inset-x-0 top-0 z-20 flex h-(--titlebar-height) items-center bg-sidebar select-none"
   >
     <div
       class="pointer-events-none mr-auto flex items-center gap-2 pl-3.5 text-xs font-medium text-muted-foreground"

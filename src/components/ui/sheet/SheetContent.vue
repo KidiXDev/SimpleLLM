@@ -32,7 +32,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
 </script>
 
 <template>
-  <DialogPortal>
+  <DialogPortal to="#modals">
     <SheetOverlay />
     <DialogContent
       data-slot="sheet-content"

@@ -50,7 +50,7 @@ async function submit() {
 
 <template>
   <Dialog v-model:open="open">
-    <DialogContent class="max-h-[90svh] overflow-y-auto sm:max-w-lg">
+    <DialogContent class="sm:max-w-lg">
       <DialogHeader>
         <DialogTitle>{{ workspace ? 'Edit workspace' : 'New workspace' }}</DialogTitle>
       </DialogHeader>
