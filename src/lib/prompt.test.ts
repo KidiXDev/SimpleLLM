@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import { normalizeCard } from './cards/card'
 import { buildMessages, fitToolResults, greetings } from './prompt'
-import type { Conversation, Message } from './types'
+import { unsetOptions, type Conversation, type Message } from './types'
 
 const conversation = (patch: Partial<Conversation> = {}): Conversation => ({
   id: 'c',
@@ -10,9 +10,7 @@ const conversation = (patch: Partial<Conversation> = {}): Conversation => ({
   mode: 'chat',
   providerId: 'p',
   model: 'm',
-  systemPrompt: '',
-  params: {},
-  webSearch: false,
+  ...unsetOptions(),
   characterId: null,
   personaId: null,
   private: false,

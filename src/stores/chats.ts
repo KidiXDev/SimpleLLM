@@ -35,6 +35,8 @@ const TOOLS_REFUSED = /HTTP 4\d\d: .*\btools?\b/is
 const DEFAULT_REPLY_TOKENS = 1024
 const NEW_TITLE = 'New chat'
 
+const fromFlag = (flag: number | null) => (typeof flag === 'number' ? flag === 1 : null)
+const toFlag = (value: boolean | null) => (value === null ? null : Number(value))
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 
 interface ConversationRow {
@@ -45,7 +47,9 @@ interface ConversationRow {
   model: string | null
   system_prompt: string
   params_json: string
-  web_search: number
+  context_tokens: number | null
+  web_search: number | null
+  vision: number | null
   character_id: string | null
   persona_id: string | null
   pinned: number
@@ -70,18 +74,19 @@ async function saveConversation(c: Conversation) {
   await execute(
     `INSERT INTO conversations (id, title, mode, provider_id, model, system_prompt, params_json,
        web_search, character_id, persona_id, created_at, updated_at, pinned, archived,
-       workspace_id, project_id)
+       workspace_id, project_id, context_tokens, vision)
      VALUES ($1, $2,
        CASE WHEN $3 = 'roleplay' AND $9 IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM characters WHERE id = $9) THEN 'chat' ELSE $3 END,
        $4, $5, $6, $7, $8, (SELECT id FROM characters WHERE id = $9), $10, $11, $12, $13, $14,
-       $15, $16)
+       $15, $16, $17, $18)
      ON CONFLICT(id) DO UPDATE SET title = excluded.title, provider_id = excluded.provider_id,
        model = excluded.model, system_prompt = excluded.system_prompt,
        params_json = excluded.params_json, web_search = excluded.web_search,
        persona_id = excluded.persona_id, updated_at = excluded.updated_at,
        pinned = excluded.pinned, archived = excluded.archived,
-       workspace_id = excluded.workspace_id, project_id = excluded.project_id`,
+       workspace_id = excluded.workspace_id, project_id = excluded.project_id,
+       context_tokens = excluded.context_tokens, vision = excluded.vision`,
     [
       c.id,
       c.title,
@@ -90,7 +95,7 @@ async function saveConversation(c: Conversation) {
       c.model,
       c.systemPrompt,
       JSON.stringify(c.params),
-      c.webSearch ? 1 : 0,
+      toFlag(c.webSearch),
       c.characterId,
       c.personaId,
       c.createdAt,
@@ -99,6 +104,8 @@ async function saveConversation(c: Conversation) {
       c.archived ? 1 : 0,
       c.workspaceId,
       c.projectId,
+      c.contextTokens,
+      toFlag(c.vision),
     ],
   )
   if (c.agent) {
@@ -183,7 +190,9 @@ export const useChats = defineStore('chats', () => {
       model: r.model,
       systemPrompt: r.system_prompt,
       params: JSON.parse(r.params_json) as Params,
-      webSearch: r.web_search === 1,
+      contextTokens: r.context_tokens,
+      webSearch: fromFlag(r.web_search),
+      vision: fromFlag(r.vision),
       characterId: r.character_id,
       personaId: r.persona_id,
       private: false,
@@ -292,7 +301,9 @@ export const useChats = defineStore('chats', () => {
       model: (workspaceProvider && workspace?.model) || settings.defaultModel,
       systemPrompt: workspace?.systemPrompt ?? '',
       params: { ...workspace?.params },
-      webSearch: workspace?.webSearch ?? !character,
+      contextTokens: null,
+      webSearch: workspace?.webSearch ?? null,
+      vision: workspace?.vision ?? null,
       characterId: character?.id ?? null,
       personaId: persona?.id ?? null,
       private: options.private ?? false,
@@ -356,6 +367,7 @@ export const useChats = defineStore('chats', () => {
       systemPrompt: w.systemPrompt,
       params: { ...w.params },
       webSearch: w.webSearch,
+      vision: w.vision,
       ...(provider && w.model ? { providerId: provider.id, model: w.model } : {}),
     })
   }
@@ -385,7 +397,7 @@ export const useChats = defineStore('chats', () => {
   function promptContext(c: Conversation): PromptContext {
     const project = projects.byId(c.projectId)
     return {
-      conversation: c,
+      conversation: { mode: c.mode, systemPrompt: settings.chatOptions(c).systemPrompt },
       character: characters.byId(c.characterId)?.card.data,
       persona: settings.personaById(c.personaId),
       ...(project ? { project: { ...project, files: projects.filesOf(project.id) } } : {}),
@@ -407,7 +419,8 @@ export const useChats = defineStore('chats', () => {
       if (!c.model) throw new Error('No model selected')
       const ep = await settings.endpoint(c.providerId)
       const ctx = promptContext(c)
-      const budget = settings.prefs.contextTokens - (c.params.max_tokens ?? DEFAULT_REPLY_TOKENS)
+      const options = settings.chatOptions(c)
+      const budget = options.contextTokens - (options.params.max_tokens ?? DEFAULT_REPLY_TOKENS)
       if (c.mode === 'agent') {
         await runMode({
           conversation: c,
@@ -421,14 +434,14 @@ export const useChats = defineStore('chats', () => {
         })
         return
       }
-      const search = c.webSearch ? await settings.webSearchConfig() : null
+      const search = options.webSearch ? await settings.webSearchConfig() : null
       const toolRounds = search ? MAX_TOOL_ROUNDS : 0
       for (let round = 0; round <= toolRounds; round++) {
         const offered = round < toolRounds
         const body = {
           model: c.model,
           messages: buildMessages(ctx, history, variant, budget),
-          ...c.params,
+          ...options.params,
         }
         const ask = (tools?: ToolDef[]) =>
           streamChat(ep, { ...body, ...(tools && { tools }) }, controller.signal, (e) => {

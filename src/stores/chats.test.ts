@@ -5,7 +5,7 @@ import { emptyCard } from '@/lib/cards/card'
 import { execute, select } from '@/lib/db'
 import { search } from '@/lib/firecrawl'
 import { listModels, streamChat } from '@/lib/openai'
-import { providerModelIds } from '@/lib/types'
+import { providerModelIds, unsetOptions, type ChatOptions } from '@/lib/types'
 import { pluginData, pluginFiles } from '@/plugins/host/testData'
 
 import { useCharacters } from './characters'
@@ -44,12 +44,25 @@ vi.mock('@/lib/openai', () => ({
 const message = (id: string, content: string) =>
   JSON.stringify({ id, role: 'user', variants: [{ content }], active: 0 })
 
+function savedOptions() {
+  const call = vi.mocked(execute).mock.calls.findLast(([q]) => q.includes('INTO conversations'))
+  return [call?.[1]?.[7], call?.[1]?.[16], call?.[1]?.[17]]
+}
+
 describe('chats store', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.mocked(execute).mockClear()
     useSettings().providers = [
-      { id: 'p', name: 'P', baseUrl: 'http://x', headers: {}, models: ['m'], modelId: null },
+      {
+        id: 'p',
+        name: 'P',
+        baseUrl: 'http://x',
+        headers: {},
+        models: ['m'],
+        modelId: null,
+        defaults: unsetOptions(),
+      },
     ]
   })
 
@@ -133,6 +146,7 @@ describe('chats store', () => {
       headers: {},
       models: [],
       modelId: 'vendor/manual',
+      defaults: unsetOptions(),
     })
     const chats = useChats()
     vi.mocked(listModels).mockRejectedValueOnce(new Error('HTTP 403'))
@@ -185,6 +199,7 @@ describe('chats store', () => {
       systemPrompt: 'Write code',
       params: { temperature: 0.2 },
       webSearch: true,
+      vision: false,
     })
     expect(c.params).not.toBe(settings.workspaces[0]?.params)
   })
@@ -205,8 +220,67 @@ describe('chats store', () => {
   it('offers web search in new chats, but not in roleplay', () => {
     const chats = useChats()
     useCharacters().characters = [{ id: 'k', card: emptyCard() }]
-    expect(chats.create().webSearch).toBe(true)
-    expect(chats.create({ characterId: 'k' }).webSearch).toBe(false)
+    const { chatOptions } = useSettings()
+    expect(chatOptions(chats.create()).webSearch).toBe(true)
+    expect(chatOptions(chats.create({ characterId: 'k' })).webSearch).toBe(false)
+  })
+
+  it("uses the chat's own options, then its provider's, then the app's", async () => {
+    const settings = useSettings()
+    const chats = useChats()
+    const c = chats.create({ private: true })
+    const app = {
+      systemPrompt: '',
+      params: {},
+      contextTokens: 32_768,
+      webSearch: true,
+      vision: true,
+    }
+    expect(settings.chatOptions(c)).toEqual(app)
+
+    const defaults: ChatOptions = {
+      systemPrompt: 'Be brief',
+      params: { temperature: 0.2, top_p: 0.5 },
+      contextTokens: 8192,
+      webSearch: false,
+      vision: false,
+    }
+    const [provider] = settings.providers
+    if (!provider) throw new Error('No provider')
+    provider.defaults = defaults
+    expect(settings.chatOptions(c)).toEqual(defaults)
+
+    const own: ChatOptions = {
+      systemPrompt: 'Be long',
+      params: { temperature: 0 },
+      contextTokens: 2048,
+      webSearch: true,
+      vision: true,
+    }
+    await chats.update(c, own)
+    expect(settings.chatOptions(c)).toEqual({ ...own, params: { temperature: 0, top_p: 0.5 } })
+
+    await chats.update(c, unsetOptions())
+    vi.mocked(streamChat).mockClear()
+    await chats.send(c, 'hi')
+    expect(vi.mocked(streamChat).mock.calls[0]?.[1]).toEqual({
+      model: 'm',
+      messages: [
+        { role: 'system', content: 'Be brief' },
+        { role: 'user', content: 'hi' },
+      ],
+      temperature: 0.2,
+      top_p: 0.5,
+    })
+  })
+
+  it('saves unset options as NULL and explicit ones as values', async () => {
+    const chats = useChats()
+    const c = chats.create()
+    await chats.send(c, 'hi')
+    expect(savedOptions()).toEqual([null, null, null])
+    await chats.update(c, { webSearch: false, contextTokens: 4096, vision: true })
+    expect(savedOptions()).toEqual([0, 4096, 1])
   })
 
   it('answers without search when the model cannot use tools', async () => {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { SlidersHorizontalIcon } from '@lucide/vue'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -13,19 +13,22 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
-import { Textarea } from '@/components/ui/textarea'
 import { DEFAULT_ROLEPLAY_PROMPT } from '@/lib/prompt'
 import { newId, type Conversation } from '@/lib/types'
 import { useChats } from '@/stores/chats'
 import { useSettings } from '@/stores/settings'
 
-import ParamsFields from './ParamsFields.vue'
+import OptionsFields from './OptionsFields.vue'
 
 const props = defineProps<{ conversation: Conversation }>()
 
 const chats = useChats()
 const settings = useSettings()
 const workspaceName = ref('')
+const inherited = computed(() => {
+  const { mode, providerId } = props.conversation
+  return settings.chatOptions({ mode, providerId })
+})
 
 const update = (patch: Partial<Conversation>) => {
   chats.update(props.conversation, patch).catch((e: unknown) => console.error(e))
@@ -38,6 +41,7 @@ function applyWorkspace(id: unknown) {
 
 async function saveWorkspace() {
   const c = props.conversation
+  const { webSearch, vision } = settings.chatOptions(c)
   const workspace = {
     id: newId(),
     name: workspaceName.value.trim(),
@@ -45,8 +49,8 @@ async function saveWorkspace() {
     model: c.model,
     systemPrompt: c.systemPrompt,
     params: { ...c.params },
-    webSearch: c.webSearch,
-    vision: true,
+    webSearch,
+    vision,
   }
   await settings.saveWorkspace(workspace)
   update({ workspaceId: workspace.id })
@@ -97,24 +101,15 @@ async function saveWorkspace() {
           </Select>
         </div>
 
-        <div class="flex flex-col gap-2">
-          <Label for="system-prompt">System prompt</Label>
-          <Textarea
-            id="system-prompt"
-            class="max-h-80 min-h-28"
-            :model-value="conversation.systemPrompt"
-            :placeholder="
-              conversation.mode === 'roleplay'
-                ? DEFAULT_ROLEPLAY_PROMPT
-                : 'You are a helpful assistant.'
-            "
-            @change="update({ systemPrompt: ($event.target as HTMLTextAreaElement).value })"
-          />
-        </div>
-
-        <ParamsFields
-          :model-value="conversation.params"
-          @update:model-value="update({ params: $event })"
+        <OptionsFields
+          :options="conversation"
+          :inherited="inherited"
+          :prompt-placeholder="
+            conversation.mode === 'roleplay'
+              ? DEFAULT_ROLEPLAY_PROMPT
+              : 'You are a helpful assistant.'
+          "
+          @update="update"
         />
 
         <form class="flex gap-2" @submit.prevent="saveWorkspace">

@@ -11,7 +11,7 @@ import {
   type StreamResult,
 } from '@/lib/openai'
 import { SUMMARY_PREFIX } from '@/lib/prompt'
-import { activeVariant, type Permission, type ToolItem } from '@/lib/types'
+import { activeVariant, unsetOptions, type Permission, type ToolItem } from '@/lib/types'
 import { useChats } from '@/stores/chats'
 import { usePlugins } from '@/stores/plugins'
 import { useProjects } from '@/stores/projects'
@@ -140,7 +140,15 @@ describe('agent runs', () => {
     setActivePinia(createPinia())
     vi.mocked(invoke).mockClear()
     useSettings().providers = [
-      { id: 'p', name: 'P', baseUrl: 'http://x', headers: {}, models: ['m'], modelId: null },
+      {
+        id: 'p',
+        name: 'P',
+        baseUrl: 'http://x',
+        headers: {},
+        models: ['m'],
+        modelId: null,
+        defaults: unsetOptions(),
+      },
     ]
   })
 

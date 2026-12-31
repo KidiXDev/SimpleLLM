@@ -9,6 +9,8 @@ export interface Provider {
   headers: Record<string, string>
   models: string[]
   modelId: string | null
+  /** For its chats that have no value of their own. */
+  defaults: ChatOptions
 }
 
 export function providerModelIds(provider: Provider): string[] {
@@ -27,6 +29,25 @@ export interface Params {
   presence_penalty?: number
   reasoning_effort?: (typeof EFFORTS)[number]
 }
+
+/** What a chat and its provider can each set. An empty prompt, a missing parameter and null are unset. */
+export interface ChatOptions {
+  systemPrompt: string
+  params: Params
+  contextTokens: number | null
+  webSearch: boolean | null
+  vision: boolean | null
+}
+
+export type ResolvedOptions = { [K in keyof ChatOptions]: NonNullable<ChatOptions[K]> }
+
+export const unsetOptions = (): ChatOptions => ({
+  systemPrompt: '',
+  params: {},
+  contextTokens: null,
+  webSearch: null,
+  vision: null,
+})
 
 export interface ToolStep {
   id: string
@@ -127,15 +148,12 @@ export interface Message {
 /** `agent` chats are answered by a plugin's mode, named in `AgentConfig.mode`. */
 export type ChatMode = 'chat' | 'roleplay' | 'agent'
 
-export interface Conversation {
+export interface Conversation extends ChatOptions {
   id: string
   title: string
   mode: ChatMode
   providerId: string | null
   model: string | null
-  systemPrompt: string
-  params: Params
-  webSearch: boolean
   characterId: string | null
   personaId: string | null
   private: boolean

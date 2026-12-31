@@ -193,7 +193,7 @@ export async function runMode(input: RunInput): Promise<void> {
   run.permission = permission()
   run.startedAt = Date.now()
 
-  const search = c.webSearch ? await settings.webSearchConfig() : null
+  const search = settings.chatOptions(c).webSearch ? await settings.webSearchConfig() : null
   const maxSteps = Math.min(Number(plugins.setting(manifest.id, 'maxSteps')) || 50, HARD_STEP_LIMIT)
   const timeout = Number(plugins.setting(manifest.id, 'commandTimeout')) || 120
   const rules = await plugins.loadRules(c)
@@ -261,7 +261,12 @@ export async function runMode(input: RunInput): Promise<void> {
     const t = ++turn
     const result = await streamChat(
       input.endpoint,
-      { model: c.model ?? '', messages, ...c.params, ...(defs.length ? { tools: defs } : {}) },
+      {
+        model: c.model ?? '',
+        messages,
+        ...settings.chatOptions(c).params,
+        ...(defs.length ? { tools: defs } : {}),
+      },
       signal,
       (e) => append(t, e),
     )

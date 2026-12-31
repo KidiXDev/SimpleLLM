@@ -9,6 +9,7 @@ Local-first desktop client for OpenAI-compatible LLM APIs. Tauri 2 + Vue 3 + sha
 - Web search via tool calling, through a keyless pool (Firecrawl, Exa, Parallel, Keenable), Firecrawl with a key, or a local SearXNG that the app installs in Docker
 - Roleplay with character cards: V1, V2, V3 (PNG, JSON, CHARX), lorebooks, personas
 - Private chats that are never written to disk
+- Per-provider defaults for system prompt, context limit, parameters, web search and images, which each chat can override
 - Context limit that drops the oldest messages to fit, and token usage per reply
 - Pinned and archived chats, search across message text, command palette (Ctrl+K)
 - Chat import (SimpleLLM JSON or SillyTavern JSONL), zip backup and restore

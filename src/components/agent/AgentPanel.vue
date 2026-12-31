@@ -82,10 +82,11 @@ const compact = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 1,
 })
 const context = computed(() => {
-  const limit = settings.prefs.contextTokens
+  const { mode } = props.conversation
+  const { contextTokens: limit, systemPrompt } = settings.chatOptions(props.conversation)
   const used =
     runs.value.findLast((r) => r.context !== undefined)?.context ??
-    estimateTokens(buildMessages({ conversation: props.conversation }, props.messages))
+    estimateTokens(buildMessages({ conversation: { mode, systemPrompt } }, props.messages))
   return { used, limit, free: Math.max(0, limit - used), share: Math.min(1, used / limit) }
 })
 

@@ -66,7 +66,13 @@ import { importChats } from '@/lib/exports'
 import { pickFiles, saveFile } from '@/lib/files'
 import { reportError } from '@/lib/notify'
 import { newId, providerModelIds, type Persona, type Provider } from '@/lib/types'
-import { CHAT_WIDTHS, useSettings, type Mascot, type SearchProvider } from '@/stores/settings'
+import {
+  CHAT_WIDTHS,
+  MIN_CONTEXT_TOKENS,
+  useSettings,
+  type Mascot,
+  type SearchProvider,
+} from '@/stores/settings'
 
 const settings = useSettings()
 const router = useRouter()
@@ -155,7 +161,7 @@ const restoreOpen = ref(false)
 
 function saveContextTokens(raw: string) {
   const value = Math.round(Number(raw))
-  if (value >= 1024) settings.savePrefs({ contextTokens: value }).catch(reportError)
+  if (value >= MIN_CONTEXT_TOKENS) settings.savePrefs({ contextTokens: value }).catch(reportError)
 }
 
 function importChat() {
@@ -452,7 +458,7 @@ const restore = () => runRestore().catch(reportError)
                   <InputGroup class="w-44">
                     <InputGroupInput
                       type="number"
-                      :min="1024"
+                      :min="MIN_CONTEXT_TOKENS"
                       :step="1024"
                       :model-value="settings.prefs.contextTokens"
                       @change="saveContextTokens(($event.target as HTMLInputElement).value)"

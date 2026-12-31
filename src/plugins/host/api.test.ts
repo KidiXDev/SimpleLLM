@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { execute, getSetting } from '@/lib/db'
 import { pickFolder } from '@/lib/files'
 import { completeChat, streamChat } from '@/lib/openai'
+import { unsetOptions } from '@/lib/types'
 import { useChats } from '@/stores/chats'
 import { useProjects } from '@/stores/projects'
 import { useSettings } from '@/stores/settings'
@@ -74,6 +75,7 @@ describe('plugin API', () => {
         headers: { 'X-Key': 'hidden' },
         models: ['m1', 'm2'],
         modelId: null,
+        defaults: unsetOptions(),
       },
     ]
   })

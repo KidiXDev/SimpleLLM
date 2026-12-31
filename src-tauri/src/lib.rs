@@ -105,6 +105,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/010_search_on_by_default.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 11,
+            description: "provider_defaults",
+            sql: include_str!("../migrations/011_provider_defaults.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

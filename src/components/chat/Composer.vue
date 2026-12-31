@@ -66,7 +66,7 @@ async function addFiles(files: Iterable<File>) {
   for (const file of files) {
     try {
       if (file.type.startsWith('image/') && !props.canAttachImages) {
-        throw new Error('Images are off in this workspace')
+        throw new Error('Images are off in this chat')
       }
       attachments.value.push(
         file.type.startsWith('image/')

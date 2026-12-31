@@ -107,10 +107,10 @@ watch(
 )
 
 const project = computed(() => projects.byId(conversation.value?.projectId ?? null))
-const webSearch = computed(() => conversation.value?.webSearch ?? true)
-const canAttachImages = computed(
-  () => settings.workspaceById(conversation.value?.workspaceId ?? null)?.vision ?? true,
+const options = computed(() =>
+  settings.chatOptions({ mode: 'chat', ...conversation.value, providerId: pickerProvider.value }),
 )
+const webSearch = computed(() => options.value.webSearch)
 
 async function show(id: string) {
   await router.push(`/c/${id}`)
@@ -501,7 +501,7 @@ const pickerModel = computed(() => {
             v-else
             :running="running"
             :can-search="settings.canSearch"
-            :can-attach-images="canAttachImages"
+            :can-attach-images="options.vision"
             :private="conversation?.private"
             :commands="commands"
             :files="mentions"

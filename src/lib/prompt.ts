@@ -14,7 +14,7 @@ import {
 } from './types'
 
 export interface PromptContext {
-  conversation: Conversation
+  conversation: Pick<Conversation, 'mode' | 'systemPrompt'>
   character?: CardData | undefined
   persona?: Persona | undefined
   project?: Project & { files: Pick<ProjectFile, 'name' | 'content'>[] }

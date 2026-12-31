@@ -8,10 +8,14 @@ import type { WebSearchConfig } from '@/lib/tools'
 import {
   newId,
   providerModelIds,
+  unsetOptions,
   upsert,
+  type ChatOptions,
+  type Conversation,
   type Params,
   type Persona,
   type Provider,
+  type ResolvedOptions,
   type SavedPrompt,
   type Workspace,
 } from '@/lib/types'
@@ -19,6 +23,8 @@ import {
 export type Mascot = 'pixel' | 'mochi'
 export type ChatWidth = 'narrow' | 'medium' | 'wide'
 export type SearchProvider = WebSearchConfig['provider']
+
+export const MIN_CONTEXT_TOKENS = 1024
 
 export const CHAT_WIDTHS = [
   { value: 'narrow', label: 'Narrow', className: 'max-w-2xl' },
@@ -71,6 +77,7 @@ interface ProviderRow {
   headers_json: string
   models_json: string
   model_id: string | null
+  defaults_json: string
 }
 
 export const useSettings = defineStore('settings', () => {
@@ -101,6 +108,20 @@ export const useSettings = defineStore('settings', () => {
     return models[0] ?? null
   })
 
+  /** Each value is the chat's own, else its provider's, else the app's. */
+  function chatOptions(
+    chat: Pick<Conversation, 'mode' | 'providerId'> & Partial<ChatOptions>,
+  ): ResolvedOptions {
+    const provider = providerById(chat.providerId)?.defaults
+    return {
+      systemPrompt: chat.systemPrompt || provider?.systemPrompt || '',
+      params: { ...provider?.params, ...chat.params },
+      contextTokens: chat.contextTokens ?? provider?.contextTokens ?? prefs.value.contextTokens,
+      webSearch: chat.webSearch ?? provider?.webSearch ?? chat.mode !== 'roleplay',
+      vision: chat.vision ?? provider?.vision ?? true,
+    }
+  }
+
   async function load() {
     const rows = await select<ProviderRow>('SELECT * FROM providers ORDER BY created_at')
     providers.value = rows.map((r) => ({
@@ -110,6 +131,7 @@ export const useSettings = defineStore('settings', () => {
       headers: JSON.parse(r.headers_json) as Record<string, string>,
       models: JSON.parse(r.models_json) as string[],
       modelId: r.model_id,
+      defaults: { ...unsetOptions(), ...(JSON.parse(r.defaults_json) as Partial<ChatOptions>) },
     }))
     personas.value = await select<Persona>(
       'SELECT id, name, description FROM personas ORDER BY created_at',
@@ -152,11 +174,12 @@ export const useSettings = defineStore('settings', () => {
       else await deleteSecret(providerKey(provider.id))
     }
     await execute(
-      `INSERT INTO providers (id, name, base_url, headers_json, models_json, created_at, model_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `INSERT INTO providers (id, name, base_url, headers_json, models_json, created_at, model_id,
+         defaults_json)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        ON CONFLICT(id) DO UPDATE SET name = excluded.name, base_url = excluded.base_url,
          headers_json = excluded.headers_json, models_json = excluded.models_json,
-         model_id = excluded.model_id`,
+         model_id = excluded.model_id, defaults_json = excluded.defaults_json`,
       [
         provider.id,
         provider.name,
@@ -165,6 +188,7 @@ export const useSettings = defineStore('settings', () => {
         JSON.stringify(provider.models),
         Date.now(),
         provider.modelId,
+        JSON.stringify(provider.defaults),
       ],
     )
     upsert(providers.value, provider)
@@ -277,6 +301,7 @@ export const useSettings = defineStore('settings', () => {
     providerById,
     personaById,
     workspaceById,
+    chatOptions,
     load,
     savePrefs,
     endpoint,

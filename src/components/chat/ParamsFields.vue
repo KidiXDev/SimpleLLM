@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { Params } from '@/lib/types'
 
+defineProps<{ inherited?: Params | undefined }>()
 const params = defineModel<Params>({ required: true })
 const id = useId()
 
@@ -34,7 +35,7 @@ function setParam(key: NumberParam, raw: string) {
       <Input
         :id="`${id}-${f.key}`"
         type="number"
-        placeholder="Default"
+        :placeholder="String(inherited?.[f.key] ?? 'Default')"
         :step="f.step"
         :min="f.min"
         :max="f.max"
