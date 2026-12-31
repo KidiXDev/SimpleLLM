@@ -36,6 +36,7 @@ Steps:
   done          Wait until the reply is finished or asks the user something
   wait:TEXT     Wait until the text is visible
   click:NAME    Click a control by its accessible name, the last one if several match
+  drag:DX NAME  Drag a divider sideways by DX pixels, to the left if negative
   type:TEXT     Type into the focused field
   press:KEY     Press a key, such as Enter or Control+K
   page          Print the page as an accessibility tree
@@ -62,10 +63,23 @@ async function click(page: Page, name: string) {
   await ((await named(true).count()) ? named(true) : named(false)).last().click()
 }
 
+async function drag(page: Page, value: string) {
+  const [distance = '', ...name] = value.split(' ')
+  const divider = page.getByRole('separator', { name: name.join(' ') }).last()
+  await divider.hover()
+  const box = await divider.boundingBox()
+  if (!box) throw new Error(`${name.join(' ')} is not visible`)
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+  await page.mouse.down()
+  await page.mouse.move(x + Number(distance), y, { steps: 10 })
+  await page.mouse.up()
+}
+
 const STEPS: Record<string, (page: Page, value: string) => Promise<unknown>> = {
   done: (page) => page.evaluate('dev.settled()'),
   wait: (page, text) => page.getByText(text).last().waitFor(),
   click,
+  drag,
   type: (page, text) => page.keyboard.insertText(text),
   press: (page, key) => page.keyboard.press(key),
   page: async (page) => print(await page.locator('body').ariaSnapshot()),
