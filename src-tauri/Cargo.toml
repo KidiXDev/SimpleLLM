@@ -1,6 +1,6 @@
 [package]
 name = "simplellm"
-version = "0.1.0-beta.2"
+version = "0.1.0-beta.3"
 description = "Local-first LLM client"
 authors = ["KidiXDev"]
 license = "MIT"
