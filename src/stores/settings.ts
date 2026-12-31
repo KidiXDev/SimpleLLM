@@ -52,6 +52,7 @@ export interface Prefs {
   contextTokens: number
   agentPanel: boolean
   sidePanelWidth: number | null
+  wrapFiles: boolean
 }
 
 const DEFAULT_PREFS: Prefs = {
@@ -66,6 +67,7 @@ const DEFAULT_PREFS: Prefs = {
   contextTokens: 32_768,
   agentPanel: true,
   sidePanelWidth: null,
+  wrapFiles: true,
 }
 
 const FIRECRAWL_KEY = 'firecrawl'

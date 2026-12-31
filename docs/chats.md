@@ -17,7 +17,7 @@ Drop files on the chat, paste them or use the attach button. You can add text fi
 
 ## Files in replies
 
-Ask for a file, such as "give me this as JSON", and the model attaches it to the reply as a card. Click the card to read the file next to the chat, or download it. This works with text files, in models that support tool calling.
+Ask for a file, such as "give me this as JSON", and the model attaches it to the reply as a card. Click the card to read the file next to the chat, or download it. The buttons above the file turn word wrap on or off, and switch a Markdown file between formatted text and its source. This works with text files, in models that support tool calling.
 
 ## Commands
 
