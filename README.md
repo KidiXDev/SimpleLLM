@@ -1,32 +1,47 @@
-# SimpleLLM
+<p align="center">
+  <img src="src/assets/logo.svg" width="96" alt="">
+</p>
 
-Local-first desktop client for OpenAI-compatible LLM APIs. Tauri 2 + Vue 3 + shadcn-vue.
+<h1 align="center">SimpleLLM</h1>
 
-- Streaming chat with swipes, edit, continue, branch, reasoning display, image and text file attachments
-- Workspaces: saved model setups with system prompt, parameters, web search and image support
-- Projects: chat folders with shared instructions and text files that every chat in them sees
-- Prompt library: saved prompts inserted by typing `/` in the message box
-- Web search via tool calling, through a keyless pool (Firecrawl, Exa, Parallel, Keenable), Firecrawl with a key, or a local SearXNG that the app installs in Docker
-- Roleplay with character cards: V1, V2, V3 (PNG, JSON, CHARX), lorebooks, personas
-- Private chats that are never written to disk
-- Per-provider defaults for system prompt, context limit, auto compact, parameters, web search and images, which each chat can override
-- Context limit, read from the provider when it reports one, that drops the oldest messages to fit, and token usage per reply
-- Pinned and archived chats, search across message text, command palette (Ctrl+K)
-- Chat import (SimpleLLM JSON or SillyTavern JSONL), zip backup and restore
-- An agent that works across the folders of a project, follows its AGENTS.md and skills, takes `@file` mentions and images, summarizes long chats by itself or with `/compact`, and can undo its file changes
-- A status panel in agent chats with the Git branch, changed files, context and tokens used, and a sidebar to browse the diff of the folder or of one turn and comment on its lines for the agent
-- Plugins that add chat modes, tools, commands, views and settings, including the bundled Agent. See [plugins](plugins)
-- Data in local SQLite; API keys in the OS keychain; each plugin's config, skills and sessions in `~/.config/simplellm/plugins/<plugin id>/`
+<p align="center">
+  A friendly desktop app for chatting with AI models, with your own API key and your chats on your own computer.
+</p>
 
-## Develop
+<p align="center">
+  <a href="https://github.com/KidiXDev/SimpleLLM/releases/latest"><b>Download for Windows, macOS and Linux</b></a>
+  ·
+  <a href="docs/README.md">Documentation</a>
+  ·
+  <a href="LICENSE">MIT License</a>
+</p>
 
-Requires Bun, Vite+ (`vp`), Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). On Linux, a Secret Service provider (GNOME Keyring or KWallet) must be running for API keys.
+## What is it?
 
-```bash
-vp install
-vp run dev          # app window with hot reload
-vp test             # unit tests
-vp run check        # format, lint, types, knip, jscpd
-vp run check:rust   # cargo fmt + clippy
-vp run build        # release bundle
-```
+SimpleLLM connects to the AI provider you choose, such as OpenAI, OpenRouter, Groq, Mistral or any other service with an OpenAI-compatible API. You bring an API key, pick a model and start talking. There is no SimpleLLM account and no server in between.
+
+## What can you do with it?
+
+- **Chat with any model.** Attach images and text files, edit messages, get another version of a reply, or branch a chat in a new direction.
+- **Search the web.** The model can look things up while it answers, even without a search key.
+- **Play with characters.** Import character cards, add lorebooks and personas, and start a roleplay.
+- **Let the Agent do the work.** Point it at a folder and it can read and edit files and run commands. You can review what it changed and undo it.
+- **Stay organized.** Group chats in projects, pin the important ones, and save prompts you use often.
+- **Go private.** Private chats are never saved to your chat history.
+- **Make it yours.** Light and dark themes, two mascots, and plugins that add new features.
+
+## Get started
+
+1. [Download SimpleLLM](https://github.com/KidiXDev/SimpleLLM/releases/latest) for your system and [install it](docs/getting-started.md#install).
+2. Open **Settings → Providers → Add provider**, then enter your provider's address and API key.
+3. Start a new chat and pick a model.
+
+SimpleLLM tells you when a new version is out and installs it with one click. The [getting started guide](docs/getting-started.md) covers each step in more detail.
+
+## Your data
+
+Chats and settings stay on your computer. API keys are kept in your system's password store. Your messages go only to the provider you choose, and to a search service when web search is used. Read more in [privacy and data](docs/privacy-and-data.md).
+
+## Help and contributing
+
+Found a bug or have an idea? [Open an issue](https://github.com/KidiXDev/SimpleLLM/issues). To build the app yourself or change it, see the [development guide](docs/development.md).
