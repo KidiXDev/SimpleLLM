@@ -43,6 +43,7 @@ export interface Prefs {
   chatWidth: ChatWidth
   contextTokens: number
   agentPanel: boolean
+  sidePanelWidth: number | null
 }
 
 const DEFAULT_PREFS: Prefs = {
@@ -55,6 +56,7 @@ const DEFAULT_PREFS: Prefs = {
   chatWidth: 'medium',
   contextTokens: 32_768,
   agentPanel: true,
+  sidePanelWidth: null,
 }
 
 const FIRECRAWL_KEY = 'firecrawl'
