@@ -32,7 +32,7 @@ These checks look at the text of a command, not at what a script does once it ru
 
 ## Review and undo
 
-The status panel shows the changed files. Open the diff to see each change, and comment on lines to send feedback to the Agent. You can revert the files a reply changed. Effects of commands outside the chat's folders cannot be undone.
+The status panel shows the changed files. It hides when the chat gets too narrow, and the button at the top right shows it again. Open the diff to see each change, drag its left edge to resize it (double-click to reset), and comment on lines to send feedback to the Agent. You can revert the files a reply changed. Effects of commands outside the chat's folders cannot be undone.
 
 Checkpoints need [Git](https://git-scm.com/) to be installed. They are kept apart from your project's own repository.
 

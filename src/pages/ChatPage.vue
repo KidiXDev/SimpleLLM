@@ -8,8 +8,8 @@ import {
   PanelRightIcon,
   ShieldCheckIcon,
 } from '@lucide/vue'
-import { useMediaQuery } from '@vueuse/core'
-import { computed, nextTick, ref, watch } from 'vue'
+import { useElementSize, useMediaQuery } from '@vueuse/core'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 
@@ -188,9 +188,13 @@ watch(
   },
 )
 
-/** Matches `lg`, below which the panel covers the chat, so it only opens on request. */
-const roomForPanel = useMediaQuery('(min-width: 64rem)')
+const roomForDiff = useMediaQuery('(min-width: 64rem)')
+
+const MIN_WIDTH_WITH_PANEL = 720
+const { width: chatAreaWidth } = useElementSize(useTemplateRef('chatArea'))
+const roomForPanel = computed(() => chatAreaWidth.value >= MIN_WIDTH_WITH_PANEL)
 const panelOverChat = ref(false)
+watch([roomForPanel, diff], () => (panelOverChat.value = false))
 const panelShown = computed(() =>
   roomForPanel.value ? settings.prefs.agentPanel : panelOverChat.value,
 )
@@ -340,7 +344,7 @@ async function send(text: string, attachments: Attachment[]) {
 }
 
 function sendReview(text: string) {
-  if (!roomForPanel.value) diff.value = null
+  if (!roomForDiff.value) diff.value = null
   void send(text, [])
 }
 
@@ -442,156 +446,162 @@ const pickerModel = computed(() => {
     </PageHeader>
 
     <div class="relative flex min-h-0 flex-1">
-      <div class="flex min-w-0 flex-1 flex-col">
-        <MessageScrollerProvider
-          v-if="conversation && messages.length"
-          :key="conversation.id"
-          auto-scroll
-        >
-          <MessageScroller class="min-h-0 flex-1">
-            <MessageScrollerViewport>
-              <MessageScrollerContent
-                :class="chatWidth"
-                class="mx-auto flex w-full flex-col gap-6 px-6 pt-4 pb-8"
-              >
-                <TransitionGroup name="msg">
-                  <MessageScrollerItem
-                    v-for="(m, i) in messages"
-                    :key="m.id"
-                    :message-id="m.id"
-                    :scroll-anchor="m.role === 'user'"
-                  >
-                    <ChatMessage
-                      :conversation="conversation"
-                      :message="m"
-                      :last="i === messages.length - 1"
-                      :streaming="replying && i === messages.length - 1"
-                      :name="character?.card.data.name"
-                      :avatar="conversation.mode === 'roleplay' ? avatar : undefined"
-                      @diff="diff = { messageId: m.id, ...($event ? { file: $event } : {}) }"
-                      @file="openFile = $event"
-                    />
-                  </MessageScrollerItem>
-                </TransitionGroup>
-              </MessageScrollerContent>
-            </MessageScrollerViewport>
-            <MessageScrollerButton />
-          </MessageScroller>
-        </MessageScrollerProvider>
-
-        <div
-          v-else
-          class="flex min-h-0 flex-1 flex-col items-center justify-center gap-6 overflow-y-auto px-6 pb-6 text-center"
-        >
-          <Mascot place="stage" class="animate-pop" />
-          <div class="flex animate-rise flex-col items-center gap-2 animation-delay-80">
-            <h1 v-if="greeting" class="text-2xl font-semibold tracking-tight text-balance">
-              {{ greeting }}
-            </h1>
-            <p v-if="conversation?.private" class="text-sm text-muted-foreground">
-              Not saved to disk.
-            </p>
-            <ul v-if="folders?.length" class="flex max-w-xl flex-wrap justify-center gap-1.5">
-              <li
-                v-for="path in folders"
-                :key="path"
-                class="flex min-w-0 items-center gap-1.5 rounded-full border bg-card px-3 py-1 font-mono text-xs text-muted-foreground"
-              >
-                <FolderIcon class="size-3.5 shrink-0" /><span class="truncate">{{ path }}</span>
-              </li>
-            </ul>
-            <Button v-if="noProvider" class="press h-10 rounded-xl px-5" as-child>
-              <RouterLink to="/settings">Add a provider</RouterLink>
-            </Button>
-          </div>
-        </div>
-
-        <div class="relative mx-auto w-full shrink-0 px-6 pb-5" :class="chatWidth">
-          <Transition name="perch">
-            <div
-              v-if="conversation && messages.length"
-              class="absolute right-14 bottom-full z-10"
-              :class="settings.prefs.mascot === 'pixel' ? 'translate-y-2' : 'translate-y-1.5'"
-            >
-              <Mascot place="perch" />
-            </div>
-          </Transition>
-          <TaskList
-            v-if="conversation && tasks"
+      <div ref="chatArea" class="relative flex min-w-0 flex-1">
+        <div class="flex min-w-0 flex-1 flex-col">
+          <MessageScrollerProvider
+            v-if="conversation && messages.length"
             :key="conversation.id"
-            :todos="tasks.todos"
-            :live="tasks.live"
-            class="mb-2"
-          />
+            auto-scroll
+          >
+            <MessageScroller class="min-h-0 flex-1">
+              <MessageScrollerViewport>
+                <MessageScrollerContent
+                  :class="chatWidth"
+                  class="mx-auto flex w-full flex-col gap-6 px-6 pt-4 pb-8"
+                >
+                  <TransitionGroup name="msg">
+                    <MessageScrollerItem
+                      v-for="(m, i) in messages"
+                      :key="m.id"
+                      :message-id="m.id"
+                      :scroll-anchor="m.role === 'user'"
+                    >
+                      <ChatMessage
+                        :conversation="conversation"
+                        :message="m"
+                        :last="i === messages.length - 1"
+                        :streaming="replying && i === messages.length - 1"
+                        :name="character?.card.data.name"
+                        :avatar="conversation.mode === 'roleplay' ? avatar : undefined"
+                        @diff="diff = { messageId: m.id, ...($event ? { file: $event } : {}) }"
+                        @file="openFile = $event"
+                      />
+                    </MessageScrollerItem>
+                  </TransitionGroup>
+                </MessageScrollerContent>
+              </MessageScrollerViewport>
+              <MessageScrollerButton />
+            </MessageScroller>
+          </MessageScrollerProvider>
+
           <div
-            v-if="modeLocked"
-            class="flex items-center justify-between gap-3 rounded-3xl border bg-card px-5 py-3"
-          >
-            <span class="text-sm text-muted-foreground">
-              {{
-                modePlugin ? `${mode?.label} is off` : `The plugin for "${modeId}" is not installed`
-              }}
-            </span>
-            <Button
-              v-if="modePlugin"
-              size="sm"
-              class="rounded-full"
-              @click="enableMode().catch(reportError)"
-            >
-              Enable {{ mode?.label }}
-            </Button>
-          </div>
-          <Composer
             v-else
-            :running="running"
-            :can-search="settings.canSearch"
-            :can-attach-images="options.vision"
-            :private="conversation?.private"
-            :commands="commands"
-            :files="mentions"
-            :web-search="webSearch"
-            :placeholder="
-              mode?.folder
-                ? 'Describe a task'
-                : character
-                  ? `Message ${character.card.data.name}`
-                  : undefined
-            "
-            @update:web-search="setWebSearch($event).catch(reportError)"
-            @send="(text, files) => void send(text, files)"
-            @stop="props.id && chats.stop(props.id)"
+            class="flex min-h-0 flex-1 flex-col items-center justify-center gap-6 overflow-y-auto px-6 pb-6 text-center"
           >
-            <template #controls>
-              <ComposerSelect
-                v-if="conversation?.agent"
-                :model-value="conversation.agent.permission"
-                :options="PERMISSIONS"
-                label="Permission"
-                :icon="ShieldCheckIcon"
-                @update:model-value="setPermission($event).catch(reportError)"
-              />
-              <ComposerSelect
-                :model-value="conversation?.params.reasoning_effort ?? DEFAULT_EFFORT"
-                :options="EFFORT_OPTIONS"
-                label="Reasoning effort"
-                :icon="BrainIcon"
-                @update:model-value="setEffort($event).catch(reportError)"
-              />
-            </template>
-          </Composer>
-          <PluginAccessDialog v-model="approving" />
+            <Mascot place="stage" class="animate-pop" />
+            <div class="flex animate-rise flex-col items-center gap-2 animation-delay-80">
+              <h1 v-if="greeting" class="text-2xl font-semibold tracking-tight text-balance">
+                {{ greeting }}
+              </h1>
+              <p v-if="conversation?.private" class="text-sm text-muted-foreground">
+                Not saved to disk.
+              </p>
+              <ul v-if="folders?.length" class="flex max-w-xl flex-wrap justify-center gap-1.5">
+                <li
+                  v-for="path in folders"
+                  :key="path"
+                  class="flex min-w-0 items-center gap-1.5 rounded-full border bg-card px-3 py-1 font-mono text-xs text-muted-foreground"
+                >
+                  <FolderIcon class="size-3.5 shrink-0" /><span class="truncate">{{ path }}</span>
+                </li>
+              </ul>
+              <Button v-if="noProvider" class="press h-10 rounded-xl px-5" as-child>
+                <RouterLink to="/settings">Add a provider</RouterLink>
+              </Button>
+            </div>
+          </div>
+
+          <div class="relative mx-auto w-full shrink-0 px-6 pb-5" :class="chatWidth">
+            <Transition name="perch">
+              <div
+                v-if="conversation && messages.length"
+                class="absolute right-14 bottom-full z-10"
+                :class="settings.prefs.mascot === 'pixel' ? 'translate-y-2' : 'translate-y-1.5'"
+              >
+                <Mascot place="perch" />
+              </div>
+            </Transition>
+            <TaskList
+              v-if="conversation && tasks"
+              :key="conversation.id"
+              :todos="tasks.todos"
+              :live="tasks.live"
+              class="mb-2"
+            />
+            <div
+              v-if="modeLocked"
+              class="flex items-center justify-between gap-3 rounded-3xl border bg-card px-5 py-3"
+            >
+              <span class="text-sm text-muted-foreground">
+                {{
+                  modePlugin
+                    ? `${mode?.label} is off`
+                    : `The plugin for "${modeId}" is not installed`
+                }}
+              </span>
+              <Button
+                v-if="modePlugin"
+                size="sm"
+                class="rounded-full"
+                @click="enableMode().catch(reportError)"
+              >
+                Enable {{ mode?.label }}
+              </Button>
+            </div>
+            <Composer
+              v-else
+              :running="running"
+              :can-search="settings.canSearch"
+              :can-attach-images="options.vision"
+              :private="conversation?.private"
+              :commands="commands"
+              :files="mentions"
+              :web-search="webSearch"
+              :placeholder="
+                mode?.folder
+                  ? 'Describe a task'
+                  : character
+                    ? `Message ${character.card.data.name}`
+                    : undefined
+              "
+              @update:web-search="setWebSearch($event).catch(reportError)"
+              @send="(text, files) => void send(text, files)"
+              @stop="props.id && chats.stop(props.id)"
+            >
+              <template #controls>
+                <ComposerSelect
+                  v-if="conversation?.agent"
+                  :model-value="conversation.agent.permission"
+                  :options="PERMISSIONS"
+                  label="Permission"
+                  :icon="ShieldCheckIcon"
+                  @update:model-value="setPermission($event).catch(reportError)"
+                />
+                <ComposerSelect
+                  :model-value="conversation?.params.reasoning_effort ?? DEFAULT_EFFORT"
+                  :options="EFFORT_OPTIONS"
+                  label="Reasoning effort"
+                  :icon="BrainIcon"
+                  @update:model-value="setEffort($event).catch(reportError)"
+                />
+              </template>
+            </Composer>
+            <PluginAccessDialog v-model="approving" />
+          </div>
         </div>
+        <AgentPanel
+          v-if="conversation && mode?.folder"
+          :key="conversation.id"
+          v-model:diff="diff"
+          :conversation="conversation"
+          :messages="messages"
+          :shown="panelShown"
+          :docked="roomForPanel"
+          :can-send="!running && !modeLocked"
+          @send="sendReview"
+        />
       </div>
-      <AgentPanel
-        v-if="conversation && mode?.folder"
-        :key="conversation.id"
-        v-model:diff="diff"
-        :conversation="conversation"
-        :messages="messages"
-        :shown="panelShown"
-        :can-send="!running && !modeLocked"
-        @send="sendReview"
-      />
+      <div id="side-panel" class="contents" />
       <FilePanel v-if="openFile" :file="openFile" @close="openFile = null" />
     </div>
   </div>

@@ -32,6 +32,7 @@ const props = defineProps<{
   conversation: Conversation
   messages: Message[]
   shown: boolean
+  docked: boolean
   canSend: boolean
 }>()
 const emit = defineEmits<{ send: [text: string] }>()
@@ -103,11 +104,7 @@ const usage = computed(() =>
 </script>
 
 <template>
-  <div
-    v-if="shown"
-    class="absolute top-0 right-0 z-10 p-4 pt-1 lg:static lg:shrink-0"
-    :class="diff && 'hidden min-[100rem]:block'"
-  >
+  <div v-if="shown" class="shrink-0 p-4 pt-1" :class="!docked && 'absolute top-0 right-0 z-10'">
     <section
       aria-label="Status"
       class="flex w-60 animate-rise flex-col gap-1 rounded-2xl border bg-card p-2 text-sm shadow-(--lift)"
@@ -190,13 +187,15 @@ const usage = computed(() =>
     </section>
   </div>
 
-  <DiffSidebar
-    v-if="diff"
-    :view="diff"
-    :files="diff.messageId ? turnFiles : status?.files"
-    :conversation-id="conversation.id"
-    :can-send="canSend"
-    @send="emit('send', $event)"
-    @close="diff = null"
-  />
+  <Teleport defer to="#side-panel">
+    <DiffSidebar
+      v-if="diff"
+      :view="diff"
+      :files="diff.messageId ? turnFiles : status?.files"
+      :conversation-id="conversation.id"
+      :can-send="canSend"
+      @send="emit('send', $event)"
+      @close="diff = null"
+    />
+  </Teleport>
 </template>
