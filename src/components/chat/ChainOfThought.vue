@@ -19,11 +19,7 @@ const open = ref<boolean>()
 
 <template>
   <Trace>
-    <TraceCollapsible
-      :open="!!text && (open ?? running)"
-      :disabled="!text"
-      @update:open="open = $event"
-    >
+    <TraceCollapsible :open="open ?? running" @update:open="open = $event">
       <TraceCollapsibleTrigger>
         <TraceLine :status="running ? 'running' : undefined">
           <TraceIcon><BrainIcon /></TraceIcon>

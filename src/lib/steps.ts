@@ -38,19 +38,12 @@ export function replyRounds({ content, reasoning = '', tools = [] }: Variant): R
   ]
 }
 
-export function replySteps(variant: Variant, streaming: boolean): ReplyStep[] {
-  const rounds = replyRounds(variant)
-  const steps = rounds.flatMap(({ reasoning, text, tools }, i): ReplyStep[] => [
+export function replySteps(variant: Variant): ReplyStep[] {
+  return replyRounds(variant).flatMap(({ reasoning, text, tools }, i): ReplyStep[] => [
     ...(reasoning.trim()
       ? [{ kind: 'reasoning' as const, id: `reasoning-${i}`, text: reasoning }]
       : []),
     ...(text.trim() ? [{ kind: 'text' as const, id: `text-${i}`, text }] : []),
     ...tools.map((tool, j) => ({ kind: 'tool' as const, id: `tool-${i}-${j}`, tool })),
   ])
-  const last = steps.at(-1)
-  const waiting = !last || (last.kind === 'tool' && last.tool.result !== undefined)
-  if (streaming && waiting) {
-    steps.push({ kind: 'reasoning', id: `reasoning-${rounds.length - 1}`, text: '' })
-  }
-  return steps
 }

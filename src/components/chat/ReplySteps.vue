@@ -23,7 +23,7 @@ const emit = defineEmits<{ file: [file: CreatedFile] }>()
 const isFile = ({ name, args, result }: ToolStep) =>
   name === CREATE_FILE && (result === undefined || !!parseCreatedFile(args))
 
-const steps = computed(() => replySteps(props.variant, props.streaming))
+const steps = computed(() => replySteps(props.variant))
 const lastId = computed(() => (props.streaming ? steps.value.at(-1)?.id : undefined))
 
 const blocks = computed(() => {
@@ -55,7 +55,7 @@ const title = computed(() => {
 </script>
 
 <template>
-  <div class="flex w-full min-w-0 flex-col gap-3">
+  <div class="flex w-full min-w-0 flex-col gap-3 empty:hidden">
     <template v-for="block in blocks" :key="block.id">
       <Markdown v-if="block.kind === 'text'" :value="block.text" :streaming="block.id === lastId" />
       <FileCard v-else-if="block.kind === 'file'" :tool="block.tool" @open="emit('file', $event)" />

@@ -390,6 +390,7 @@ export async function runMode(input: RunInput): Promise<void> {
         for (const rule of verdict.always ?? []) await plugins.addRule(c, rule)
       }
       item.status = 'running'
+      item.startedAt = Date.now()
     }
     try {
       const base: ToolContext = {
@@ -422,7 +423,14 @@ export async function runMode(input: RunInput): Promise<void> {
 
   async function call(toolCall: ToolCall, caller: PluginManifest): Promise<ToolOutcome> {
     const effect = plugins.tools[toolCall.name]?.spec.effect ?? 'none'
-    run.items.push({ ...toolCall, turn, type: 'tool', effect, status: 'running' })
+    run.items.push({
+      ...toolCall,
+      turn,
+      type: 'tool',
+      effect,
+      status: 'running',
+      startedAt: Date.now(),
+    })
     const item = run.items.at(-1) as ToolItem
     try {
       const { status, result } = await execute(item, caller)

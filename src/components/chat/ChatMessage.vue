@@ -43,6 +43,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { usePluginActions } from '@/composables/usePluginActions'
 import type { Action } from '@/lib/actions'
 import { reportError } from '@/lib/notify'
+import { estimateTokens } from '@/lib/prompt'
 import { usedTools } from '@/lib/steps'
 import type { CreatedFile } from '@/lib/tools'
 import { activeVariant, type Conversation, type Message as ChatMessage } from '@/lib/types'
@@ -51,6 +52,7 @@ import { useChats } from '@/stores/chats'
 import AttachmentChips from './AttachmentChips.vue'
 import ReplySteps from './ReplySteps.vue'
 import TokenUsage from './TokenUsage.vue'
+import WorkStatus from './WorkStatus.vue'
 
 const props = defineProps<{
   conversation: Conversation
@@ -70,12 +72,19 @@ const { copy, copied } = useClipboard({ legacy: true })
 const variant = computed(() => activeVariant(props.message))
 const isUser = computed(() => props.message.role === 'user')
 const busy = computed(() => chats.isRunning(props.conversation.id))
-const waiting = computed(() => props.streaming && variant.value.run?.items.length === 0)
 
-const usage = computed(() => {
-  const { run: agentRun, usage: total } = variant.value
-  const inHeader = agentRun ? hasActivity(agentRun) : usedTools(variant.value)
-  return inHeader ? undefined : total
+const usageInHeader = computed(() => {
+  const { run: agentRun } = variant.value
+  return agentRun ? hasActivity(agentRun) : usedTools(variant.value)
+})
+const usage = computed(() => (usageInHeader.value ? undefined : variant.value.usage))
+
+const estimatedTokens = computed(() => {
+  if (usageInHeader.value) return undefined
+  const { content, reasoning = '', tools = [], run: agentRun } = variant.value
+  const texts = agentRun?.items.map((i) => (i.type === 'tool' ? i.args : i.text)) ?? []
+  const written = [content, reasoning, ...tools.map((t) => t.args), ...texts].join('')
+  return written ? estimateTokens([{ role: 'assistant', content: written }]) : undefined
 })
 
 const editing = ref(false)
@@ -225,7 +234,7 @@ async function regenerateAfter(revert: boolean) {
             :streaming="streaming"
             @file="emit('file', $event)"
           />
-          <span v-if="waiting" class="w-fit shimmer text-sm text-muted-foreground">Thinking</span>
+          <WorkStatus v-if="streaming" :variant="variant" :tokens="estimatedTokens" />
           <Bubble v-if="variant.error" variant="destructive">
             <BubbleContent>{{ variant.error }}</BubbleContent>
           </Bubble>
@@ -349,7 +358,7 @@ async function regenerateAfter(revert: boolean) {
         </MessageFooter>
       </MessageContent>
       <AlertDialog v-model:open="regenerateOpen">
-        <AlertDialogContent>
+        <AlertDialogContent class="data-[size=default]:sm:max-w-md">
           <AlertDialogHeader>
             <AlertDialogTitle>Revert file changes?</AlertDialogTitle>
             <AlertDialogDescription>

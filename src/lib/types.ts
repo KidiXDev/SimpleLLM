@@ -83,6 +83,7 @@ export type RunItem =
       args: string
       effect: Effect
       status: 'awaiting' | 'running' | 'done' | 'denied' | 'error'
+      startedAt?: number
       result?: string
       approval?: { reasons: string[]; always: boolean }
     }
