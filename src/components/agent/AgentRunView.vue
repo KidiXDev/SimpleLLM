@@ -33,11 +33,13 @@ import { hostname, openExternal } from '@/lib/links'
 import { reportError } from '@/lib/notify'
 import { parseSources, WEB_SEARCH } from '@/lib/tools'
 import type { AgentRun, Conversation, Permission, RunItem, ToolItem, Usage } from '@/lib/types'
+import { runSources, sumCounts } from '@/plugins/host/changes'
 import { useChats } from '@/stores/chats'
 import { usePlugins } from '@/stores/plugins'
 
 import ApprovalCard from './ApprovalCard.vue'
 import Elapsed from './Elapsed.vue'
+import LineCounts from './LineCounts.vue'
 import { fileDiff, hasActivity, parseArgs, toolInfo } from './toolInfo'
 import ToolInput from './ToolInput.vue'
 
@@ -49,6 +51,7 @@ const props = defineProps<{
   streaming: boolean
   last: boolean
 }>()
+const emit = defineEmits<{ diff: [file?: string] }>()
 
 const chats = useChats()
 const plugins = usePlugins()
@@ -145,6 +148,9 @@ const changedLabel = computed(
   () => `${changes.value.length} ${changes.value.length === 1 ? 'file' : 'files'} changed`,
 )
 
+const counts = computed(() => props.run.counts ?? {})
+const hasDiff = computed(() => runSources(props.run).length > 0)
+
 async function approvePlan(permission: Permission) {
   const c = props.conversation
   if (!c.agent) return
@@ -207,12 +213,7 @@ async function approvePlan(permission: Permission) {
                       :class="item.name === 'run_command' && 'font-mono text-xs'"
                       >{{ toolInfo(item).title }}</TraceTitle
                     >
-                    <span v-if="diffStats(item)" class="shrink-0 font-mono text-xs tabular-nums">
-                      <span class="text-emerald-700 dark:text-emerald-400"
-                        >+{{ diffStats(item)?.added }}</span
-                      >
-                      <span class="text-destructive"> -{{ diffStats(item)?.removed }}</span>
-                    </span>
+                    <LineCounts :counts="diffStats(item)" />
                   </TraceLine>
                 </TraceCollapsibleTrigger>
                 <TraceCollapsibleContent>
@@ -298,9 +299,19 @@ async function approvePlan(permission: Permission) {
       class="flex flex-col gap-1.5 rounded-xl border bg-card px-3 py-2"
     >
       <div class="flex min-h-8 items-center justify-between gap-3">
-        <span class="text-sm" :class="run.reverted && 'text-muted-foreground line-through'">{{
-          changedLabel
-        }}</span>
+        <component
+          :is="hasDiff ? 'button' : 'span'"
+          :type="hasDiff ? 'button' : undefined"
+          class="flex items-center gap-2 text-sm"
+          :class="[
+            run.reverted && 'text-muted-foreground line-through',
+            hasDiff && 'underline-offset-4 hover:underline',
+          ]"
+          @click="hasDiff && emit('diff')"
+        >
+          {{ changedLabel }}
+          <LineCounts v-if="hasDiff" :counts="sumCounts(Object.values(counts))" />
+        </component>
         <span v-if="run.reverted" class="text-xs text-muted-foreground">Reverted</span>
         <Button
           v-else
@@ -314,12 +325,16 @@ async function approvePlan(permission: Permission) {
         </Button>
       </div>
       <ul class="flex flex-col gap-0.5 font-mono text-xs text-muted-foreground">
-        <li
-          v-for="file in changes.slice(0, MAX_LISTED_FILES)"
-          :key="file"
-          class="flex items-center gap-2"
-        >
-          <FileIcon class="size-3.5 shrink-0" /><span class="truncate">{{ file }}</span>
+        <li v-for="file in changes.slice(0, MAX_LISTED_FILES)" :key="file">
+          <button
+            type="button"
+            class="-mx-1.5 flex w-[calc(100%+0.75rem)] items-center gap-2 rounded-md px-1.5 py-0.5 text-left enabled:hover:bg-muted enabled:hover:text-foreground"
+            :disabled="!hasDiff"
+            @click="emit('diff', file)"
+          >
+            <FileIcon class="size-3.5 shrink-0" /><span class="truncate">{{ file }}</span>
+            <LineCounts v-if="counts[file]" :counts="counts[file]" class="ml-auto" />
+          </button>
         </li>
         <li v-if="changes.length > MAX_LISTED_FILES">
           +{{ changes.length - MAX_LISTED_FILES }} more

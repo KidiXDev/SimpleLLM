@@ -50,6 +50,7 @@ vi.mock('./worker', async (importOriginal) => {
 })
 
 const SNAPSHOT = 'a'.repeat(40)
+const AFTER = 'b'.repeat(40)
 const TEMP = { folder: '/tmp/chat/files', scratchpad: '/tmp/chat/scratchpad' }
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -75,7 +76,7 @@ vi.mock('@tauri-apps/api/core', () => ({
       case 'snapshot_track':
         return SNAPSHOT
       case 'snapshot_changes':
-        return ['src/a.ts']
+        return { tree: AFTER, files: [{ path: 'src/a.ts', added: 2, removed: 1 }] }
       default:
         return pluginData(cmd, args) ?? null
     }
@@ -158,8 +159,9 @@ describe('agent runs', () => {
     const variant = lastRun(chats, c.id)
     expect(variant?.run).toMatchObject({
       status: 'done',
-      checkpoints: [{ id: c.id, root: '/work', tree: SNAPSHOT, files: ['src/a.ts'] }],
+      checkpoints: [{ id: c.id, root: '/work', tree: SNAPSHOT, after: AFTER, files: ['src/a.ts'] }],
       changes: ['src/a.ts'],
+      counts: { 'src/a.ts': { added: 2, removed: 1 } },
     })
     expect(variant?.content).toBe('Done')
     expect(toolItems(chats, c.id)[0]).toMatchObject({ status: 'done', result: 'Wrote a.txt' })
@@ -182,6 +184,19 @@ describe('agent runs', () => {
       files: ['src/a.ts'],
     })
     expect(lastRun(chats, c.id)?.run?.reverted).toBe(true)
+  })
+
+  it('records how much context the last turn used', async () => {
+    script([
+      { calls: [{ name: 'list_dir', args: {} }], prompt: 200 },
+      { text: 'Done', prompt: 500 },
+    ])
+    const { chats, c } = await agentChat('auto')
+    await chats.send(c, 'look')
+    expect(lastRun(chats, c.id)).toMatchObject({
+      run: { context: 501 },
+      usage: { prompt: 700, completion: 2 },
+    })
   })
 
   it("sends the user's reason to the model when they deny", async () => {

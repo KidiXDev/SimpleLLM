@@ -7,12 +7,26 @@ use std::{
     time::Duration,
 };
 
+use serde::Serialize;
 use tauri::{AppHandle, Manager};
-use tokio::process::Command;
+use tokio::{process::Command, sync::Mutex};
 
-use crate::workspace;
+use crate::{
+    diff::{FileChange, changed_files},
+    workspace,
+};
 
 const GIT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Git refuses to write an index another process is writing, which would lose a run's checkpoint.
+static GIT_LOCK: Mutex<()> = Mutex::const_new(());
+
+/// What changed since a checkpoint, and the checkpoint of the state after it.
+#[derive(Serialize)]
+pub struct Changes {
+    tree: String,
+    files: Vec<FileChange>,
+}
 
 /// Chat ids can come from a backup, so they must be safe as a folder name.
 pub(crate) fn check_id(id: &str) -> Result<(), String> {
@@ -29,7 +43,7 @@ fn git_dir(base: &Path, id: &str) -> Result<PathBuf, String> {
     Ok(base.join("snapshots").join(id))
 }
 
-fn check_tree(hash: &str) -> Result<(), String> {
+pub(crate) fn check_tree(hash: &str) -> Result<(), String> {
     let hex = matches!(hash.len(), 40 | 64) && hash.chars().all(|c| c.is_ascii_hexdigit());
     if hex {
         Ok(())
@@ -38,21 +52,26 @@ fn check_tree(hash: &str) -> Result<(), String> {
     }
 }
 
-async fn git(dir: &Path, root: &Path, args: &[&str]) -> Result<String, String> {
+pub(crate) async fn git(dir: &Path, root: &Path, args: &[&str]) -> Result<String, String> {
     let mut cmd = Command::new("git");
     cmd.arg("--git-dir")
         .arg(dir)
         .arg("--work-tree")
         .arg(root)
-        .args(args)
-        .current_dir(root)
+        .args(args);
+    let _guard = GIT_LOCK.lock().await;
+    run_git(cmd, root).await
+}
+
+pub(crate) async fn run_git(mut cmd: Command, root: &Path) -> Result<String, String> {
+    cmd.current_dir(root)
         .stdin(Stdio::null())
         .kill_on_drop(true);
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000);
     let out = tokio::time::timeout(GIT_TIMEOUT, cmd.output())
         .await
-        .map_err(|_| "Snapshot timed out".to_string())?
+        .map_err(|_| "Git timed out".to_string())?
         .map_err(|e| format!("git: {e}"))?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
@@ -70,20 +89,11 @@ pub async fn track(dir: &Path, root: &Path) -> Result<String, String> {
     Ok(git(dir, root, &["write-tree"]).await?.trim().to_string())
 }
 
-pub async fn changes(dir: &Path, root: &Path, from: &str) -> Result<Vec<String>, String> {
+pub async fn changes(dir: &Path, root: &Path, from: &str) -> Result<Changes, String> {
     check_tree(from)?;
-    let to = track(dir, root).await?;
-    let out = git(
-        dir,
-        root,
-        &["diff", "--name-only", "--no-renames", "-z", from, &to],
-    )
-    .await?;
-    Ok(out
-        .split('\0')
-        .filter(|p| !p.is_empty())
-        .map(String::from)
-        .collect())
+    let tree = track(dir, root).await?;
+    let files = changed_files(dir, root, from, &tree).await?;
+    Ok(Changes { tree, files })
 }
 
 pub async fn revert(dir: &Path, root: &Path, from: &str, files: &[String]) -> Result<(), String> {
@@ -107,7 +117,7 @@ pub async fn revert(dir: &Path, root: &Path, from: &str, files: &[String]) -> Re
     Ok(())
 }
 
-fn paths(app: &AppHandle, id: &str, root: &str) -> Result<(PathBuf, PathBuf), String> {
+pub(crate) fn paths(app: &AppHandle, id: &str, root: &str) -> Result<(PathBuf, PathBuf), String> {
     let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let root = Path::new(root)
         .canonicalize()
@@ -127,7 +137,7 @@ pub async fn snapshot_changes(
     id: String,
     root: String,
     from: String,
-) -> Result<Vec<String>, String> {
+) -> Result<Changes, String> {
     let (dir, root) = paths(&app, &id, &root)?;
     changes(&dir, &root, &from).await
 }
@@ -187,7 +197,8 @@ mod tests {
         fs::write(root.join("ignored.txt"), "x").unwrap();
         fs::remove_file(root.join("gone.txt")).unwrap();
 
-        let mut changed = changes(&dir, &root, &before).await.unwrap();
+        let after = changes(&dir, &root, &before).await.unwrap();
+        let mut changed: Vec<String> = after.files.into_iter().map(|f| f.path).collect();
         changed.sort();
         assert_eq!(changed, vec!["gone.txt", "new.txt", "src/a.txt"]);
 
@@ -198,7 +209,11 @@ mod tests {
             "keep me"
         );
         assert!(!root.join("new.txt").exists());
-        assert!(changes(&dir, &root, &before).await.unwrap().is_empty());
+        let reverted = changes(&dir, &root, &before).await.unwrap();
+        assert!(reverted.files.is_empty());
+
+        let files = changed_files(&dir, &root, &before, &after.tree).await;
+        assert_eq!(files.unwrap().len(), 3);
     }
 
     #[test]

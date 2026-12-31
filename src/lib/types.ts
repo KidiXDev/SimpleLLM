@@ -66,11 +66,19 @@ export type RunItem =
 
 export type ToolItem = Extract<RunItem, { type: 'tool' }>
 
+/** A binary or very large file has no counts. */
+export interface LineCounts {
+  added: number | null
+  removed: number | null
+}
+
 /** State of one folder before a run, so the files the run changed can be restored. */
 export interface Checkpoint {
   id: string
   root: string
   tree: string
+  /** State after the run. */
+  after?: string
   files: string[]
 }
 
@@ -90,7 +98,11 @@ export interface AgentRun {
   /** Checkpoint of runs saved before projects could have several folders. */
   snapshot?: string
   changes?: string[]
+  /** Lines changed in each of the `changes`. */
+  counts?: Record<string, LineCounts>
   reverted?: boolean
+  /** Tokens in the model's context after its last turn. */
+  context?: number
 }
 
 export interface Variant {

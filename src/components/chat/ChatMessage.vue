@@ -59,6 +59,7 @@ const props = defineProps<{
   name?: string | undefined
   avatar?: string | null | undefined
 }>()
+const emit = defineEmits<{ diff: [file?: string] }>()
 
 const chats = useChats()
 const router = useRouter()
@@ -217,6 +218,7 @@ async function regenerateAfter(revert: boolean) {
             :usage="variant.usage"
             :streaming="streaming"
             :last="last"
+            @diff="emit('diff', $event)"
           />
           <ChainOfThought
             v-else-if="variant.reasoning || variant.tools?.length"

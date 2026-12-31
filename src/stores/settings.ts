@@ -35,6 +35,7 @@ export interface Prefs {
   mascot: Mascot
   chatWidth: ChatWidth
   contextTokens: number
+  agentPanel: boolean
 }
 
 const DEFAULT_PREFS: Prefs = {
@@ -46,6 +47,7 @@ const DEFAULT_PREFS: Prefs = {
   mascot: 'mochi',
   chatWidth: 'medium',
   contextTokens: 32_768,
+  agentPanel: true,
 }
 
 const FIRECRAWL_KEY = 'firecrawl'

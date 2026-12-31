@@ -36,6 +36,7 @@ import { HOST, usePlugins } from '@/stores/plugins'
 import { useProjects } from '@/stores/projects'
 import { useSettings } from '@/stores/settings'
 
+import type { FileChange } from './changes'
 import { createWorkspace, type Workspace } from './folders'
 import {
   decide,
@@ -147,17 +148,26 @@ async function takeCheckpoints(c: Conversation, workspace: Workspace, run: Agent
 
 async function collectChanges(workspace: Workspace, run: AgentRun) {
   const changes: string[] = []
+  const counts: AgentRun['counts'] = {}
   for (const checkpoint of run.checkpoints ?? []) {
     const { id, root, tree: from } = checkpoint
+    const folder = workspace.folders.find((f) => f.path === root)
+    const show = (path: string) => (folder ? workspace.show(folder, path) : path)
     try {
-      checkpoint.files = await invoke<string[]>('snapshot_changes', { id, root, from })
+      const { tree, files } = await invoke<{ tree: string; files: FileChange[] }>(
+        'snapshot_changes',
+        { id, root, from },
+      )
+      checkpoint.after = tree
+      checkpoint.files = files.map((f) => f.path)
+      for (const { path, added, removed } of files) counts[show(path)] = { added, removed }
     } catch (e) {
       console.warn('Could not list changes', e)
     }
-    const folder = workspace.folders.find((f) => f.path === root)
-    changes.push(...checkpoint.files.map((f) => (folder ? workspace.show(folder, f) : f)))
+    changes.push(...checkpoint.files.map(show))
   }
   run.changes = changes
+  run.counts = counts
   if (changes.length) run.reverted = false
 }
 
@@ -259,6 +269,9 @@ export async function runMode(input: RunInput): Promise<void> {
       lastPrompt = result.usage.prompt
       variant.usage = addUsage(variant.usage, result.usage)
     }
+    run.context = result.usage
+      ? result.usage.prompt + result.usage.completion
+      : estimateTokens(messages)
     await input.persist()
     return {
       toolCalls: result.toolCalls.map((tc) => ({

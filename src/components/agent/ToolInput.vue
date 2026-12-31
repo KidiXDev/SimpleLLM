@@ -5,11 +5,11 @@ import {
   CodeBlock,
   CodeBlockContent,
   CodeBlockHeader,
-  CodeBlockLine,
   CodeBlockTitle,
 } from '@/components/ui/code-block'
 import type { ToolItem } from '@/lib/types'
 
+import DiffLines from './DiffLines.vue'
 import { fileDiff, parseArgs } from './toolInfo'
 
 const props = defineProps<{ item: ToolItem }>()
@@ -29,14 +29,7 @@ const diff = computed(() => fileDiff(props.item))
         {{ str('path') }}{{ args['replace_all'] === true ? ' · all matches' : '' }}
       </CodeBlockTitle>
     </CodeBlockHeader>
-    <CodeBlockContent wrap class="max-h-72">
-      <CodeBlockLine
-        v-for="(line, i) in diff"
-        :key="i"
-        :variant="line.change === 'same' ? 'default' : line.change"
-        >{{ line.text }}</CodeBlockLine
-      >
-    </CodeBlockContent>
+    <DiffLines :lines="diff" class="max-h-72" />
   </CodeBlock>
   <CodeBlock v-else size="sm">
     <CodeBlockHeader v-if="str('folder')">

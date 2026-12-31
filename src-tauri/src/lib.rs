@@ -1,3 +1,4 @@
+mod diff;
 mod plugin_data;
 mod process;
 mod skills;
@@ -154,6 +155,9 @@ pub fn run() {
             plugin_data::plugin_skills,
             plugin_data::session_list,
             plugin_data::session_search,
+            diff::diff_files,
+            diff::diff_patch,
+            diff::git_branch,
             snapshot::snapshot_track,
             snapshot::snapshot_changes,
             snapshot::snapshot_revert,
