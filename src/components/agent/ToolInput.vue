@@ -10,7 +10,7 @@ import {
 import type { ToolItem } from '@/lib/types'
 
 import DiffLines from './DiffLines.vue'
-import { fileDiff, parseArgs } from './toolInfo'
+import { fileDiff, isKnownTool, parseArgs } from './toolInfo'
 
 const props = defineProps<{ item: ToolItem }>()
 
@@ -19,6 +19,9 @@ const str = (key: string) => {
   const v = args.value[key]
   return typeof v === 'string' ? v : ''
 }
+const summary = computed(() =>
+  isKnownTool(props.item.name) ? str('command') || str('url') || str('path') : '',
+)
 const diff = computed(() => fileDiff(props.item))
 </script>
 
@@ -35,8 +38,6 @@ const diff = computed(() => fileDiff(props.item))
     <CodeBlockHeader v-if="str('folder')">
       <CodeBlockTitle>{{ str('folder') }}</CodeBlockTitle>
     </CodeBlockHeader>
-    <CodeBlockContent wrap class="max-h-48">{{
-      str('command') || str('url') || str('path') || item.args
-    }}</CodeBlockContent>
+    <CodeBlockContent wrap class="max-h-48">{{ summary || item.args }}</CodeBlockContent>
   </CodeBlock>
 </template>

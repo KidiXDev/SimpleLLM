@@ -53,6 +53,8 @@ const TOOLS: Record<string, { icon: Component; title: (a: Record<string, unknown
   submit_plan: { icon: ClipboardListIcon, title: () => 'Submit plan' },
 }
 
+export const isKnownTool = (name: string) => Object.hasOwn(TOOLS, name)
+
 export function toolInfo(item: ToolItem): { icon: Component; title: string } {
   const tool = TOOLS[item.name]
   return tool
