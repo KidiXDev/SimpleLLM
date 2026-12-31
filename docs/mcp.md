@@ -28,7 +28,7 @@
 | `url`, `headers`         | A server at an address, over Streamable HTTP         |
 | `disabled`               | `true` keeps the server in the list without using it |
 
-The servers start again when you change the list. A server that fails shows an error, and **Show MCP servers** in the command palette (`Ctrl+K`) lists the state of each one.
+The editor marks mistakes in the JSON. It saves when you leave it or press `Ctrl+S`, and the servers start again if the list has changed. `Tab` indents, so press `Escape` first to leave the editor with the keyboard. A server that fails shows an error, and **Show MCP servers** in the command palette (`Ctrl+K`) lists the state of each one.
 
 ## Use the tools
 

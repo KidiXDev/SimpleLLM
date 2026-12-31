@@ -13,7 +13,7 @@
         "key": "servers",
         "label": "Servers",
         "type": "text",
-        "multiline": true,
+        "language": "json",
         "restart": true,
         "default": "{\n  \"mcpServers\": {}\n}"
       }
