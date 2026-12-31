@@ -40,7 +40,7 @@ module.exports = plugin
 - `id`: lowercase letters, digits, dots and dashes. Must be unique.
 - `host`: the plugin API range the plugin works with. The current API is `1.4.0`.
 - `contributes.modes`: chat modes the plugin registers. With `"folder": true` the mode can use file and command tools in the folder or project the user chooses, or in a temporary folder until they do.
-- `contributes.settings`: shown on the plugin's own page, `/plugin/<id>`, which opens from **Settings → Plugins**. Types are `number`, `text` (`"multiline": true` gives a larger field), `boolean` and `select` (with `options`). Settings are stored as plain text, so do not use them for passwords. With `"restart": true`, changing the setting starts the plugin again. For plugins with a mode, the app reads these keys itself:
+- `contributes.settings`: shown on the plugin's own page, `/plugin/<id>`, which opens from **Settings → Plugins**. Types are `number`, `text` (`"multiline": true` gives a larger field, and `"language": "json"` a code editor), `boolean` and `select` (with `options`). Settings are stored as plain text, so do not use them for passwords. With `"restart": true`, changing the setting starts the plugin again. For plugins with a mode, the app reads these keys itself:
   - `commandTimeout` (`number`): how many seconds a command may run.
   - `homeSkills` (`boolean`): whether skills from the user's home folder are used.
   - `permission` (`select` with `auto`, `manual` or `plan`): the permission mode of new chats. Only for bundled plugins. Chats of other plugins start in `manual`.

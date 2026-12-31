@@ -97,7 +97,14 @@ function parseSetting(raw: Record<string, unknown>): SettingSpec {
   }
   if (type === 'boolean' && typeof value === 'boolean') return { ...base, type, default: value }
   if (type === 'text' && typeof value === 'string') {
-    return { ...base, type, default: value, ...(raw['multiline'] === true && { multiline: true }) }
+    const { multiline, language } = raw
+    return {
+      ...base,
+      type,
+      default: value,
+      ...(multiline === true && { multiline }),
+      ...(language === 'json' && { language }),
+    }
   }
   if (type === 'select' && Array.isArray(options) && options.every(isRecord)) {
     const choices = options.map((o) => ({

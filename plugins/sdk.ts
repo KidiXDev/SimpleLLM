@@ -30,7 +30,7 @@ export type SettingSpec = {
   restart?: boolean
 } & (
   | { type: 'number'; default: number; min: number; max: number }
-  | { type: 'text'; default: string; multiline?: boolean }
+  | { type: 'text'; default: string; multiline?: boolean; language?: 'json' }
   | { type: 'boolean'; default: boolean }
   | { type: 'select'; default: string; options: { value: string; label: string }[] }
 )
