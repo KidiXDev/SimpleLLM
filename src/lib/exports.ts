@@ -3,8 +3,9 @@ import { toast } from 'vue-sonner'
 import type { CardV3 } from '@/lib/cards/card'
 import { cardToPng } from '@/lib/cards/io'
 import { parseChatFile } from '@/lib/chatImport'
-import { avatarPng, pickFiles, safeFileName, saveFile } from '@/lib/files'
+import { avatarPng, fileExtension, pickFiles, safeFileName, saveFile } from '@/lib/files'
 import { errorText } from '@/lib/notify'
+import type { CreatedFile } from '@/lib/tools'
 import type { Conversation } from '@/lib/types'
 import { useChats } from '@/stores/chats'
 
@@ -13,6 +14,10 @@ export async function exportConversation(c: Conversation) {
   if (await saveFile(`${safeFileName(c.title)}.json`, JSON.stringify(data, null, 2), 'json')) {
     toast.success('Chat exported')
   }
+}
+
+export async function downloadFile({ name, content }: CreatedFile) {
+  if (await saveFile(name, content, fileExtension(name))) toast.success('File saved')
 }
 
 export async function importChats(): Promise<Conversation | undefined> {
