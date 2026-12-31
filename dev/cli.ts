@@ -18,6 +18,7 @@ const ROLES = [
   'checkbox',
   'combobox',
   'option',
+  'radio',
   'menuitem',
 ] as const
 
