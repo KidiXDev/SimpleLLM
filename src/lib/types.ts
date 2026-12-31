@@ -8,6 +8,8 @@ export interface Provider {
   baseUrl: string
   headers: Record<string, string>
   models: string[]
+  /** Tokens by model, for the models whose limit the provider reports. */
+  contextLimits: Record<string, number>
   modelId: string | null
   /** For its chats that have no value of their own. */
   defaults: ChatOptions

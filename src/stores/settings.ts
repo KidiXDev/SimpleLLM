@@ -76,6 +76,7 @@ interface ProviderRow {
   base_url: string
   headers_json: string
   models_json: string
+  context_limits_json: string
   model_id: string | null
   defaults_json: string
 }
@@ -108,15 +109,20 @@ export const useSettings = defineStore('settings', () => {
     return models[0] ?? null
   })
 
-  /** Each value is the chat's own, else its provider's, else the app's. */
+  /** Each value is the chat's own, else its provider's, else the model's, else the app's. */
   function chatOptions(
-    chat: Pick<Conversation, 'mode' | 'providerId'> & Partial<ChatOptions>,
+    chat: Pick<Conversation, 'mode' | 'providerId'> &
+      Partial<Pick<Conversation, 'model'> & ChatOptions>,
   ): ResolvedOptions {
-    const provider = providerById(chat.providerId)?.defaults
+    const { defaults: provider, contextLimits } = providerById(chat.providerId) ?? {}
     return {
       systemPrompt: chat.systemPrompt || provider?.systemPrompt || '',
       params: { ...provider?.params, ...chat.params },
-      contextTokens: chat.contextTokens ?? provider?.contextTokens ?? prefs.value.contextTokens,
+      contextTokens:
+        chat.contextTokens ??
+        provider?.contextTokens ??
+        contextLimits?.[chat.model ?? ''] ??
+        prefs.value.contextTokens,
       webSearch: chat.webSearch ?? provider?.webSearch ?? chat.mode !== 'roleplay',
       vision: chat.vision ?? provider?.vision ?? true,
     }
@@ -130,6 +136,7 @@ export const useSettings = defineStore('settings', () => {
       baseUrl: r.base_url,
       headers: JSON.parse(r.headers_json) as Record<string, string>,
       models: JSON.parse(r.models_json) as string[],
+      contextLimits: JSON.parse(r.context_limits_json) as Record<string, number>,
       modelId: r.model_id,
       defaults: { ...unsetOptions(), ...(JSON.parse(r.defaults_json) as Partial<ChatOptions>) },
     }))
@@ -175,11 +182,12 @@ export const useSettings = defineStore('settings', () => {
     }
     await execute(
       `INSERT INTO providers (id, name, base_url, headers_json, models_json, created_at, model_id,
-         defaults_json)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         defaults_json, context_limits_json)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        ON CONFLICT(id) DO UPDATE SET name = excluded.name, base_url = excluded.base_url,
          headers_json = excluded.headers_json, models_json = excluded.models_json,
-         model_id = excluded.model_id, defaults_json = excluded.defaults_json`,
+         model_id = excluded.model_id, defaults_json = excluded.defaults_json,
+         context_limits_json = excluded.context_limits_json`,
       [
         provider.id,
         provider.name,
@@ -189,6 +197,7 @@ export const useSettings = defineStore('settings', () => {
         Date.now(),
         provider.modelId,
         JSON.stringify(provider.defaults),
+        JSON.stringify(provider.contextLimits),
       ],
     )
     upsert(providers.value, provider)
@@ -199,13 +208,14 @@ export const useSettings = defineStore('settings', () => {
   async function refreshModels(providerId: string) {
     const provider = providerById(providerId)
     if (!provider) return
-    const models = await listModels(await endpoint(providerId))
+    const { models, contextLimits } = await listModels(await endpoint(providerId))
     if (provider !== providerById(providerId)) return
-    await execute('UPDATE providers SET models_json = $1 WHERE id = $2', [
+    await execute('UPDATE providers SET models_json = $1, context_limits_json = $2 WHERE id = $3', [
       JSON.stringify(models),
+      JSON.stringify(contextLimits),
       providerId,
     ])
-    provider.models = models
+    Object.assign(provider, { models, contextLimits })
   }
 
   async function removeProvider(id: string) {

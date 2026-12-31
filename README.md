@@ -10,7 +10,7 @@ Local-first desktop client for OpenAI-compatible LLM APIs. Tauri 2 + Vue 3 + sha
 - Roleplay with character cards: V1, V2, V3 (PNG, JSON, CHARX), lorebooks, personas
 - Private chats that are never written to disk
 - Per-provider defaults for system prompt, context limit, parameters, web search and images, which each chat can override
-- Context limit that drops the oldest messages to fit, and token usage per reply
+- Context limit, read from the provider when it reports one, that drops the oldest messages to fit, and token usage per reply
 - Pinned and archived chats, search across message text, command palette (Ctrl+K)
 - Chat import (SimpleLLM JSON or SillyTavern JSONL), zip backup and restore
 - An agent that works across the folders of a project, follows its AGENTS.md and skills, takes `@file` mentions and images, summarizes long chats by itself or with `/compact`, and can undo its file changes

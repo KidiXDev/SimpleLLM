@@ -74,6 +74,7 @@ describe('plugin API', () => {
         baseUrl: 'http://private.example',
         headers: { 'X-Key': 'hidden' },
         models: ['m1', 'm2'],
+        contextLimits: {},
         modelId: null,
         defaults: unsetOptions(),
       },

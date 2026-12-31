@@ -36,7 +36,7 @@ vi.mock('@/lib/secrets', () => ({
 vi.mock('@/lib/openai', () => ({
   streamChat: vi.fn(),
   completeChat: vi.fn(async () => 'A title'),
-  listModels: vi.fn(async () => []),
+  listModels: vi.fn(async () => ({ models: [], contextLimits: {} })),
 }))
 
 vi.mock('./worker', async (importOriginal) => {
@@ -146,6 +146,7 @@ describe('agent runs', () => {
         baseUrl: 'http://x',
         headers: {},
         models: ['m'],
+        contextLimits: {},
         modelId: null,
         defaults: unsetOptions(),
       },

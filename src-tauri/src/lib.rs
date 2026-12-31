@@ -111,6 +111,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/011_provider_defaults.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 12,
+            description: "model_context_limits",
+            sql: include_str!("../migrations/012_model_context_limits.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

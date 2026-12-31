@@ -29,7 +29,7 @@ describe('provider requests', () => {
       apiKey: 'provider-key',
       headers: { authorization: 'Bearer old-key' },
     }
-    expect(await listModels(ep)).toEqual(['vendor/model'])
+    expect(await listModels(ep)).toEqual({ models: ['vendor/model'], contextLimits: {} })
     await streamChat(
       ep,
       { model: 'vendor/model', messages: [] },
@@ -53,6 +53,28 @@ describe('provider requests', () => {
         stream_options: { include_usage: true },
       }),
     )
+  })
+
+  it('reads the context limit under the name each provider uses', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      Response.json({
+        data: [
+          { id: 'openrouter', context_length: 1_048_576 },
+          { id: 'groq', context_window: 131_072 },
+          { id: 'mistral', max_context_length: 32_768 },
+          { id: 'vllm', max_model_len: 8192 },
+          { id: 'unknown', context_length: null },
+          { id: 'zero', context_length: 0 },
+        ],
+      }),
+    )
+    const ep = { baseUrl: 'https://example.com/v1', apiKey: null, headers: {} }
+    expect((await listModels(ep)).contextLimits).toEqual({
+      openrouter: 1_048_576,
+      groq: 131_072,
+      mistral: 32_768,
+      vllm: 8192,
+    })
   })
 
   it('reports a forbidden model list with the endpoint and provider detail', async () => {

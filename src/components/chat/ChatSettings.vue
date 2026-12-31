@@ -26,8 +26,8 @@ const chats = useChats()
 const settings = useSettings()
 const workspaceName = ref('')
 const inherited = computed(() => {
-  const { mode, providerId } = props.conversation
-  return settings.chatOptions({ mode, providerId })
+  const { mode, providerId, model } = props.conversation
+  return settings.chatOptions({ mode, providerId, model })
 })
 
 const update = (patch: Partial<Conversation>) => {

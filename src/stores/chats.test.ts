@@ -38,7 +38,7 @@ vi.mock('@/lib/openai', () => ({
     },
   ),
   completeChat: vi.fn(async () => 'A title'),
-  listModels: vi.fn(async () => []),
+  listModels: vi.fn(async () => ({ models: [], contextLimits: {} })),
 }))
 
 const message = (id: string, content: string) =>
@@ -60,6 +60,7 @@ describe('chats store', () => {
         baseUrl: 'http://x',
         headers: {},
         models: ['m'],
+        contextLimits: {},
         modelId: null,
         defaults: unsetOptions(),
       },
@@ -145,6 +146,7 @@ describe('chats store', () => {
       baseUrl: 'https://api.tokenrouter.com/v1',
       headers: {},
       models: [],
+      contextLimits: {},
       modelId: 'vendor/manual',
       defaults: unsetOptions(),
     })
@@ -153,9 +155,13 @@ describe('chats store', () => {
     await expect(settings.refreshModels(provider.id)).rejects.toThrow('HTTP 403')
     expect(chats.create().model).toBe('vendor/manual')
 
-    vi.mocked(listModels).mockResolvedValueOnce(['vendor/discovered', 'vendor/manual'])
+    vi.mocked(listModels).mockResolvedValueOnce({
+      models: ['vendor/discovered', 'vendor/manual'],
+      contextLimits: { 'vendor/manual': 200_000 },
+    })
     await settings.refreshModels(provider.id)
     expect(providerModelIds(provider)).toEqual(['vendor/manual', 'vendor/discovered'])
+    expect(provider.contextLimits).toEqual({ 'vendor/manual': 200_000 })
     expect(chats.create().model).toBe('vendor/manual')
   })
 
@@ -225,7 +231,7 @@ describe('chats store', () => {
     expect(chatOptions(chats.create({ characterId: 'k' })).webSearch).toBe(false)
   })
 
-  it("uses the chat's own options, then its provider's, then the app's", async () => {
+  it("uses the chat's own options, then its provider's, then the model's, then the app's", async () => {
     const settings = useSettings()
     const chats = useChats()
     const c = chats.create({ private: true })
@@ -247,6 +253,9 @@ describe('chats store', () => {
     }
     const [provider] = settings.providers
     if (!provider) throw new Error('No provider')
+    provider.contextLimits = { m: 1_000_000 }
+    expect(settings.chatOptions(c)).toEqual({ ...app, contextTokens: 1_000_000 })
+    expect(settings.chatOptions({ ...c, model: 'other' })).toEqual(app)
     provider.defaults = defaults
     expect(settings.chatOptions(c)).toEqual(defaults)
 

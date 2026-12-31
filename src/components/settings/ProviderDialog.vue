@@ -58,13 +58,15 @@ async function submit() {
     const url = new URL(baseUrl.value.trim()).toString().replace(/\/+$/, '')
     const key = apiKey.value.trim()
     const manualModel = modelId.value.trim() || null
+    const known = props.provider?.baseUrl === url ? props.provider : undefined
     const provider = await settings.saveProvider(
       {
         ...(props.provider ? { id: props.provider.id } : {}),
         name: name.value.trim(),
         baseUrl: url,
         headers: parseHeaders(headers.value),
-        models: props.provider?.baseUrl === url ? props.provider.models : [],
+        models: known?.models ?? [],
+        contextLimits: known?.contextLimits ?? {},
         modelId: manualModel,
         defaults: defaults.value,
       },

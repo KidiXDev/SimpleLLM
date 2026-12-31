@@ -1,6 +1,6 @@
 import { fetch } from '@tauri-apps/plugin-http'
 
-import type { Usage } from './types'
+import type { Provider, Usage } from './types'
 
 export interface Endpoint {
   baseUrl: string
@@ -146,10 +146,20 @@ async function request(ep: Endpoint, path: string, init: RequestInit): Promise<R
   )
 }
 
-export async function listModels(ep: Endpoint): Promise<string[]> {
+/** The names OpenRouter, Groq, Mistral and vLLM use. */
+const CONTEXT_FIELDS = ['context_length', 'context_window', 'max_context_length', 'max_model_len']
+
+export async function listModels(
+  ep: Endpoint,
+): Promise<Pick<Provider, 'models' | 'contextLimits'>> {
   const res = await request(ep, '/models', { method: 'GET' })
-  const json = (await res.json()) as { data?: { id: string }[] }
-  return (json.data ?? []).map((m) => m.id).toSorted()
+  const { data = [] } = (await res.json()) as { data?: { id: string; [field: string]: unknown }[] }
+  const contextLimits: Record<string, number> = {}
+  for (const model of data) {
+    const limit = CONTEXT_FIELDS.map((field) => Number(model[field])).find((value) => value > 0)
+    if (limit) contextLimits[model.id] = limit
+  }
+  return { models: data.map((m) => m.id).toSorted(), contextLimits }
 }
 
 export async function streamChat(

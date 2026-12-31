@@ -454,7 +454,7 @@ const restore = () => runRestore().catch(reportError)
               </header>
               <div class="divide-y rounded-2xl border bg-card">
                 <label class="flex items-center justify-between gap-4 px-4 py-3.5">
-                  <span class="text-sm font-medium">Context limit</span>
+                  <span class="text-sm font-medium">Fallback context limit</span>
                   <InputGroup class="w-44">
                     <InputGroupInput
                       type="number"
