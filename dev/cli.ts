@@ -123,6 +123,7 @@ async function main() {
 
   const server = await createServer({
     logLevel: 'error',
+    cacheDir: resolve(OUTPUT, 'vite'),
     server: { port: 0, strictPort: false, hmr: false },
   })
   let browser: Browser | undefined
