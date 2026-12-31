@@ -18,8 +18,9 @@ import { isRecord } from './manifest'
 import {
   API_PERMISSIONS,
   isApiMethod,
-  OUTSIDE_RUNS,
+  RUN_LIMITS,
   type ApiCall,
+  type ApiMethod,
   type Contributions,
   type HostPlugin,
 } from './methods'
@@ -89,10 +90,12 @@ const __methods = (call, names) => {
   return api;
 };
 const __register = (kind, id, run, contribution) => {
-  if (__started) throw new Error('Register contributions before activate finishes');
+  if (__started && kind !== 'tool') throw new Error('Register contributions before activate finishes');
   if (typeof run !== 'function') throw new Error('A ' + kind + ' needs a run function');
   __handlers[kind].set(String(id), run);
-  __registered.push({ kind, ...__plain(contribution) });
+  const registration = { kind, ...__plain(contribution) };
+  if (__started) __post({ type: 'register', registration });
+  else __registered.push(registration);
 };
 const __context = {
   modes: { register: ({ run, id }) => __register('mode', id, run, { id }) },
@@ -224,12 +227,14 @@ const commandHandlers = (command: CommandContext): Handlers => ({
 interface Call {
   kind: Kind
   name: string
+  effect?: Effect
   input?: unknown
   context?: unknown
 }
 
 interface Pending {
   kind: Kind
+  effect: Effect | undefined
   handlers: Handlers
   requests: Set<Promise<unknown>>
   resolve(value: string): void
@@ -254,11 +259,15 @@ export function workerPlugin(
     calls.clear()
   }
 
-  const inRun = () => [...calls.values()].some((c) => c.kind === 'mode' || c.kind === 'tool')
+  function limited(method: ApiMethod) {
+    const effect = RUN_LIMITS.get(method)
+    const inRun = [...calls.values()].filter((c) => c.kind === 'mode' || c.kind === 'tool')
+    return effect !== undefined && inRun.some((c) => c.effect !== effect)
+  }
 
   function callApi(method: string, args: unknown[]): Promise<unknown> {
     if (!api || !isApiMethod(method)) throw new Error(`Unknown method: ${method}`)
-    if (OUTSIDE_RUNS.has(method) && inRun()) {
+    if (limited(method)) {
       throw new Error(`${method} is not available during a run. Use tools.call instead.`)
     }
     return api(method, args, lifetime.signal)
@@ -328,6 +337,7 @@ export function workerPlugin(
       const done = () => signal.removeEventListener('abort', abort)
       calls.set(id, {
         kind: message.kind,
+        effect: message.effect,
         handlers,
         requests,
         resolve: (v) => (done(), resolve(v)),
@@ -349,7 +359,13 @@ export function workerPlugin(
       parameters: parseSchema(raw['parameters'], name),
       run: (input, tool) =>
         call(
-          { kind: 'tool', name, input, context: { root: tool.root, folders: tool.folders } },
+          {
+            kind: 'tool',
+            name,
+            effect,
+            input,
+            context: { root: tool.root, folders: tool.folders },
+          },
           toolHandlers(tool),
           tool.signal,
         ),
@@ -420,6 +436,14 @@ export function workerPlugin(
     else registerCommand(ctx, id, raw)
   }
 
+  function registerLate(ctx: Contributions, raw: unknown) {
+    try {
+      register(ctx, raw)
+    } catch (e) {
+      console.error(`${manifest.name} could not add a tool`, e)
+    }
+  }
+
   return {
     manifest,
     async activate(ctx) {
@@ -431,11 +455,17 @@ export function workerPlugin(
       const ready = await new Promise<Record<string, unknown>>((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error('Plugin did not start')), START_TIMEOUT)
         w.listen(
-          (data) =>
+          (data) => {
+            if (worker !== w) return
+            if (isRecord(data) && data['type'] === 'register') {
+              registerLate(ctx, data['registration'])
+              return
+            }
             receive(data, (m) => {
               clearTimeout(timer)
               resolve(m)
-            }),
+            })
+          },
           (message) => {
             clearTimeout(timer)
             reject(new Error(message || 'Plugin crashed'))

@@ -82,6 +82,9 @@ describe('policy', () => {
     expect(validateArgs(schema, '{"path":"x","mode":"c"}')).toEqual({
       error: 'mode must be one of a, b',
     })
+    const loose = { path: { type: ['string', 'null'] }, any: {}, all: true }
+    const foreign = { type: 'object', properties: loose } as unknown as typeof schema
+    expect(validateArgs(foreign, '{"path":"x","any":1,"all":2}')).toHaveProperty('value')
   })
 })
 

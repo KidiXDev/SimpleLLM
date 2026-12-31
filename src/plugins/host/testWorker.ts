@@ -7,7 +7,14 @@ const ignore = () => {}
 
 export const vmSpawn: Spawn = (source) => {
   let onMessage: (data: unknown) => void = ignore
-  const context = vm.createContext({ AbortController, queueMicrotask, console, navigator })
+  const context = vm.createContext({
+    AbortController,
+    queueMicrotask,
+    setTimeout,
+    clearTimeout,
+    console,
+    navigator,
+  })
   context['postMessage'] = (m: unknown) => {
     const data = structuredClone(m)
     queueMicrotask(() => onMessage(data))

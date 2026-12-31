@@ -1,6 +1,7 @@
 mod diff;
 mod plugin_data;
 mod process;
+mod program;
 mod skills;
 mod snapshot;
 mod temp;
@@ -8,6 +9,7 @@ mod views;
 mod workspace;
 
 use keyring::{Entry, Error};
+use tauri::Manager;
 use tauri_plugin_sql::{Migration, MigrationKind};
 
 const SERVICE: &str = "dev.simplellm.app";
@@ -146,6 +148,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(process::Procs::default())
+        .manage(program::Programs::default())
         .manage(views::Views::default())
         .manage(temp::PrivateTemp::default())
         .register_uri_scheme_protocol(views::SCHEME, views::serve)
@@ -173,6 +176,9 @@ pub fn run() {
             workspace::ws_bytes,
             process::proc_run,
             process::proc_kill,
+            program::program_start,
+            program::program_write,
+            program::program_stop,
             skills::skill_files,
             plugin_data::plugin_data_read,
             plugin_data::plugin_data_write,
@@ -196,6 +202,7 @@ pub fn run() {
         .expect("error while running tauri application")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                app.state::<program::Programs>().stop_all();
                 temp::temp_delete_private(app.clone());
             }
         });

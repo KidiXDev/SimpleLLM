@@ -1,4 +1,4 @@
-import type { PluginContext, PluginManifest, PluginPermission } from '@plugins/sdk'
+import type { Effect, PluginContext, PluginManifest, PluginPermission } from '@plugins/sdk'
 
 import type { Skill } from './skills'
 
@@ -36,6 +36,10 @@ export const API_PERMISSIONS: Record<ApiMethod, PluginPermission | null> = {
   'files.glob': 'workspace:read',
   'files.grep': 'workspace:read',
   'process.run': 'process:exec',
+  'process.start': 'process:exec',
+  'process.write': 'process:exec',
+  'process.read': 'process:exec',
+  'process.stop': 'process:exec',
   'web.fetch': 'web',
   'web.search': 'web',
   'storage.get': null,
@@ -51,12 +55,17 @@ export const API_PERMISSIONS: Record<ApiMethod, PluginPermission | null> = {
 
 export const isApiMethod = (name: string): name is ApiMethod => Object.hasOwn(API_PERMISSIONS, name)
 
-/** Refused while the plugin is part of a run, where `tools.call` applies the permission mode. */
-export const OUTSIDE_RUNS: ReadonlySet<ApiMethod> = new Set<ApiMethod>([
-  'files.write',
-  'process.run',
-  'web.fetch',
-  'web.search',
+/**
+ * Refused while the plugin is part of a run, where `tools.call` applies the permission mode. Tools
+ * with the given effect can still use them, as the chat has already allowed the call.
+ */
+export const RUN_LIMITS: ReadonlyMap<ApiMethod, Effect | null> = new Map<ApiMethod, Effect | null>([
+  ['files.write', null],
+  ['process.run', null],
+  ['process.start', null],
+  ['process.write', 'network'],
+  ['web.fetch', 'network'],
+  ['web.search', null],
 ])
 
 export type ApiCall = (method: ApiMethod, args: unknown[], signal: AbortSignal) => Promise<unknown>

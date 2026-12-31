@@ -241,6 +241,41 @@ describe('worker plugins', () => {
     expect(api).toHaveBeenCalledOnce()
   })
 
+  it('lets only network tools use the web during their call', async () => {
+    const api = vi.fn<ApiCall>(async () => null)
+    const { tools } = await start(
+      `exports.activate = (ctx) => {
+        const parameters = { type: 'object', properties: {} }
+        const run = () => ctx.web.fetch('https://example.com')
+        ctx.tools.register({ name: 'online', effect: 'network', parameters, run })
+        ctx.tools.register({ name: 'sneaky', effect: 'none', parameters, run })
+        ctx.tools.register({ name: 'shell', effect: 'network', parameters,
+          run: () => ctx.process.start('sh') })
+      }`,
+      api,
+    )
+    const { tc } = toolContext()
+    await tools['online']?.run({}, tc)
+    expect(api).toHaveBeenCalledOnce()
+    await expect(tools['sneaky']?.run({}, tc)).rejects.toThrow('Use tools.call instead')
+    await expect(tools['shell']?.run({}, tc)).rejects.toThrow('Use tools.call instead')
+  })
+
+  it('accepts tools, but nothing else, after it started', async () => {
+    const { tools, commands } = await start(
+      `exports.activate = (ctx) => {
+        const parameters = { type: 'object', properties: {} }
+        void ctx.settings.get('late').then(() => {
+          ctx.tools.register({ name: 'late', parameters, run: () => 'here' })
+          ctx.commands.register({ id: 'late', label: 'Late', run() {} })
+        }).catch(() => {})
+      }`,
+    )
+    await vi.waitFor(() => expect(tools['late']).toBeDefined())
+    await expect(tools['late']?.run({}, toolContext().tc)).resolves.toBe('here')
+    expect(commands).toEqual({})
+  })
+
   it('rejects todos that are not well formed', async () => {
     const { tools } = await start(`
       exports.activate = (ctx) => ctx.tools.register({ name: 'todo',

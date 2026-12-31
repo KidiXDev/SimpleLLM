@@ -140,12 +140,14 @@ const cap = (text: string) =>
 
 const FOLDER_EFFECTS = new Set<Effect>(['read', 'write', 'exec'])
 
-const EFFECT_REQUESTS: Record<Effect, PermissionRequest[]> = {
+const effectRequests = ({ name, effect }: HostToolSpec): PermissionRequest[] =>
+  effect === 'network' ? [{ kind: 'web', rule: `tool:${name}` }] : EFFECT_REQUESTS[effect]
+
+const EFFECT_REQUESTS: Record<Exclude<Effect, 'network'>, PermissionRequest[]> = {
   none: [],
   read: [{ kind: 'read' }],
   write: [{ kind: 'edit', rule: 'edit' }],
   exec: [{ kind: 'bash' }],
-  network: [{ kind: 'web' }],
 }
 
 function finalText(run: AgentRun): string {
@@ -348,7 +350,7 @@ export async function runMode(input: RunInput): Promise<void> {
   }
 
   function requestsFor(spec: HostToolSpec, args: Record<string, unknown>, key: string) {
-    const requests = spec.requests?.(args, workspace) ?? EFFECT_REQUESTS[spec.effect]
+    const requests = spec.requests?.(args, workspace) ?? effectRequests(spec)
     recent.push(key)
     return isLooping(recent)
       ? [...requests, { kind: 'repeat' as const, reason: 'Repeating the same calls' }]

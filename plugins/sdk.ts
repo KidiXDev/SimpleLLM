@@ -23,7 +23,12 @@ export interface Todo {
 
 export type SettingValue = string | number | boolean
 
-export type SettingSpec = { key: string; label: string } & (
+export type SettingSpec = {
+  key: string
+  label: string
+  /** Changing the setting starts the plugin again. */
+  restart?: boolean
+} & (
   | { type: 'number'; default: number; min: number; max: number }
   | { type: 'text'; default: string; multiline?: boolean }
   | { type: 'boolean'; default: boolean }
@@ -247,7 +252,7 @@ export interface FileList {
 }
 
 export interface PluginContext {
-  /** Contributions. Register them before `activate` finishes. */
+  /** Contributions. Register them before `activate` finishes, except tools, which can come later. */
   modes: { register(mode: ModeSpec): void }
   tools: { register(tool: ToolSpec): void }
   commands: { register(command: CommandSpec): void }
@@ -331,6 +336,22 @@ export interface PluginContext {
       command: string,
       options?: { timeout?: number },
     ): Promise<{ output: string; code: number | null; timedOut: boolean }>
+    /**
+     * Starts a program without a shell, in the user's home folder. It keeps running until it ends,
+     * `stop` is called or the plugin turns off. Returns its id.
+     */
+    start(
+      command: string,
+      options?: { args?: string[]; env?: Record<string, string> },
+    ): Promise<string>
+    /** Writes to the program's standard input. */
+    write(id: string, text: string): Promise<void>
+    /**
+     * Resolves with the next line of standard output. After the last one, it rejects with the end of
+     * the program's standard error. Read one line at a time.
+     */
+    read(id: string): Promise<string>
+    stop(id: string): Promise<void>
   }
 
   web: {

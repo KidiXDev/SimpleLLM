@@ -6,7 +6,7 @@ import type {
   SettingValue,
 } from '@plugins/sdk'
 
-const HOST_API_VERSION = '1.3.0'
+const HOST_API_VERSION = '1.4.0'
 
 export const PERMISSION_LABELS: Record<PluginPermission, string> = {
   model: 'Use models',
@@ -89,7 +89,8 @@ export function settingValue(spec: SettingSpec, value: unknown): SettingValue {
 
 function parseSetting(raw: Record<string, unknown>): SettingSpec {
   const key = text(raw, 'key', 64)
-  const base = { key, label: text(raw, 'label', 60) }
+  const restart = raw['restart'] === true && { restart: true }
+  const base = { key, label: text(raw, 'label', 60), ...restart }
   const { type, default: value, min, max, options } = raw
   if (type === 'number' && isNumber(value) && isNumber(min) && isNumber(max)) {
     if (min <= value && value <= max) return { ...base, type, default: value, min, max }

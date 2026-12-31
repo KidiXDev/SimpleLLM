@@ -1,5 +1,6 @@
 use std::{
-    collections::HashMap, path::Path, pin::pin, process::Stdio, sync::Mutex, time::Duration,
+    collections::HashMap, ffi::OsStr, path::Path, pin::pin, process::Stdio, sync::Mutex,
+    time::Duration,
 };
 
 use serde::Serialize;
@@ -25,21 +26,28 @@ pub struct Exit {
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+/// A command whose whole process tree `kill_tree` can end.
+pub fn group(program: impl AsRef<OsStr>) -> std::process::Command {
+    let mut c = std::process::Command::new(program);
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut c, 0);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut c, CREATE_NO_WINDOW);
+    c
+}
+
 fn shell(command: &str) -> Command {
     #[cfg(unix)]
     let std_cmd = {
-        use std::os::unix::process::CommandExt;
-        let mut c = std::process::Command::new("sh");
-        c.arg("-c").arg(command).process_group(0);
+        let mut c = group("sh");
+        c.arg("-c").arg(command);
         c
     };
     #[cfg(windows)]
     let std_cmd = {
         use std::os::windows::process::CommandExt;
-        let mut c = std::process::Command::new("cmd");
-        c.arg("/C")
-            .raw_arg(command)
-            .creation_flags(CREATE_NO_WINDOW);
+        let mut c = group("cmd");
+        c.arg("/C").raw_arg(command);
         c
     };
     let mut cmd = Command::from(std_cmd);
@@ -53,19 +61,19 @@ fn shell(command: &str) -> Command {
 }
 
 #[cfg(unix)]
-fn kill_tree(pid: u32) {
+pub fn kill_tree(pid: u32) {
     // killpg(0) would signal this app's own process group.
     if pid == 0 {
         return;
     }
-    // SAFETY: killpg only sends a signal; shell() made the child a group leader with process_group(0).
+    // SAFETY: killpg only sends a signal; group() made the child a group leader with process_group(0).
     unsafe {
         libc::killpg(pid as libc::pid_t, libc::SIGKILL);
     }
 }
 
 #[cfg(windows)]
-fn kill_tree(pid: u32) {
+pub fn kill_tree(pid: u32) {
     use std::os::windows::process::CommandExt;
     if pid == 0 {
         return;

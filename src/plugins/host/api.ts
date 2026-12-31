@@ -30,6 +30,7 @@ import { useSettings } from '@/stores/settings'
 import { readJson, storageFile, storageKey, updateJson } from './data'
 import { isRecord, PERMISSION_LABELS } from './manifest'
 import { API_PERMISSIONS, type ApiCall, type ApiFunction, type ApiMethod } from './methods'
+import { createPrograms } from './programs'
 import { globFiles, grepFiles, listFiles, readText, runCommand, writeText } from './tools'
 
 const MAX_NOTIFY_CHARS = 300
@@ -71,6 +72,9 @@ const optionalText = (value: unknown, name: string) =>
   value === undefined || value === null ? undefined : text(value, name)
 
 const record = (value: unknown) => (isRecord(value) ? value : {})
+
+const textEntries = (value: unknown) =>
+  Object.entries(record(value)).map(([k, v]): [string, string] => [k, text(v, k)])
 
 const number = (value: unknown, fallback: number) =>
   typeof value === 'number' && Number.isFinite(value) ? value : fallback
@@ -230,6 +234,7 @@ export function createApi(manifest: PluginManifest, host: ApiHost): ApiCall {
   const settings = useSettings()
   const library = useLibrary()
   const storage = createStorage(manifest.id)
+  const programs = createPrograms()
   const picked = new Set<string>()
 
   function requirePermission(action: string, needed: PluginPermission) {
@@ -368,17 +373,26 @@ export function createApi(manifest: PluginManifest, host: ApiHost): ApiCall {
         ),
         signal,
       }),
+    'process.start': (signal, command, raw) => {
+      const { args = [], env } = record(raw)
+      if (!Array.isArray(args)) throw new Error('args must be a list')
+      const spec = {
+        command: required(command, 'command'),
+        args: args.map((arg: unknown) => text(arg, 'args')),
+        env: Object.fromEntries(textEntries(env)),
+      }
+      return programs.start(spec, signal)
+    },
+    'process.write': (_signal, id, input) => programs.write(text(id, 'id'), text(input, 'text')),
+    'process.read': (_signal, id) => programs.read(text(id, 'id')),
+    'process.stop': (_signal, id) => programs.stop(text(id, 'id')),
 
     'web.fetch': async (signal, url, raw) => {
       const options = record(raw)
       const body = optionalText(options['body'], 'body')
-      const headers = Object.entries(record(options['headers'])).map(([k, v]): [string, string] => [
-        k,
-        text(v, k),
-      ])
       const result = await fetchText(required(url, 'url'), {
         method: optionalText(options['method'], 'method') ?? 'GET',
-        headers,
+        headers: textEntries(options['headers']),
         signal,
         ...(body !== undefined && { body }),
       })

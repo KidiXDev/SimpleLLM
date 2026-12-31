@@ -119,8 +119,10 @@ export function validateArgs(
   }
   for (const [key, prop] of Object.entries(schema.properties)) {
     const v = value[key]
-    if (v === undefined || v === null) continue
-    if (!TYPE_CHECKS[prop.type](v)) return { error: `${key} must be of type ${prop.type}` }
+    if (v === undefined || v === null || !isRecord(prop)) continue
+    // Schemas of MCP servers can have a list of types, or none.
+    if (Object.hasOwn(TYPE_CHECKS, prop.type) && !TYPE_CHECKS[prop.type](v))
+      return { error: `${key} must be of type ${prop.type}` }
     if (prop.enum && !prop.enum.includes(v as string)) {
       return { error: `${key} must be one of ${prop.enum.join(', ')}` }
     }

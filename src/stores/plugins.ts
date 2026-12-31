@@ -235,7 +235,9 @@ export const usePlugins = defineStore('plugins', () => {
 
   watch(useWindowFocus(), async (focused) => {
     if (!focused) return
-    for (const id of Object.keys(config.value)) await loadConfig(id).catch(reportError)
+    for (const id of Object.keys(config.value)) {
+      await changeConfig(id, () => loadConfig(id)).catch(reportError)
+    }
   })
 
   /**
@@ -252,6 +254,24 @@ export const usePlugins = defineStore('plugins', () => {
       failures.value[id] = errorText(e)
       console.error(`Plugin ${id} failed to start`, e)
     }
+  }
+
+  const restartValues = (id: string) =>
+    JSON.stringify(
+      byId(id)
+        ?.manifest.contributes.settings.filter((s) => s.restart)
+        .map((s) => setting(id, s.key)),
+    )
+
+  async function changeConfig(id: string, change: () => Promise<void>) {
+    const before = restartValues(id)
+    await change()
+    const plugin = byId(id)
+    if (!plugin || !enabled.value[id] || restartValues(id) === before) return
+    deactivate(id)
+    delete failures.value[id]
+    await start(plugin)
+    if (failures.value[id]) throw new Error(failures.value[id])
   }
 
   async function addPlugin(plugin: HostPlugin, path: string) {
@@ -357,9 +377,10 @@ export const usePlugins = defineStore('plugins', () => {
     return spec && settingValue(spec, config.value[id]?.[key])
   }
 
-  async function saveSetting(id: string, key: string, value: SettingValue) {
-    config.value[id] = await updateJson(configFile(id), (values) => ({ ...values, [key]: value }))
-  }
+  const saveSetting = (id: string, key: string, value: SettingValue) =>
+    changeConfig(id, async () => {
+      config.value[id] = await updateJson(configFile(id), (values) => ({ ...values, [key]: value }))
+    })
 
   const skillOn = (id: string, name: string) => config.value[id]?.[skillKey(name)] !== false
   const setSkill = (id: string, name: string, on: boolean) => saveSetting(id, skillKey(name), on)
