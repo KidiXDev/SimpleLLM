@@ -1,0 +1,22 @@
+{
+  "id": "simplellm.mcp",
+  "name": "MCP",
+  "description": "Gives the Agent the tools of MCP servers.",
+  "publisher": "SimpleLLM",
+  "version": "1.0.0",
+  "host": "^1.4.0",
+  "permissions": ["process:exec", "web"],
+  "main": "main.js",
+  "contributes": {
+    "settings": [
+      {
+        "key": "servers",
+        "label": "Servers",
+        "type": "text",
+        "multiline": true,
+        "restart": true,
+        "default": "{\n  \"mcpServers\": {}\n}"
+      }
+    ]
+  }
+}

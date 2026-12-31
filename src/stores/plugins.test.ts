@@ -230,6 +230,26 @@ describe('plugin registry', () => {
     expect(plugins.setting('simplellm.agent', 'commandTimeout')).toBe(9)
   })
 
+  it('starts a plugin again when a setting that needs it changes', async () => {
+    const plugins = usePlugins()
+    const id = 'simplellm.mcp'
+    expect(plugins.status(id)).toBe('off')
+    await plugins.setEnabled(id, true, true)
+    const command = () => plugins.commands[`${id}:servers`]?.spec
+    const first = command()
+    expect(first).toBeDefined()
+
+    await expect(plugins.saveSetting(id, 'servers', '{')).rejects.toThrow('not valid JSON')
+    expect(plugins.status(id)).toBe('failed')
+    await plugins.saveSetting(id, 'servers', '{"mcpServers":{}}')
+    expect(plugins.status(id)).toBe('on')
+    expect(command()).not.toBe(first)
+
+    const second = command()
+    await plugins.setSkill(id, 'other', false)
+    expect(command()).toBe(second)
+  })
+
   it('does not start a plugin whose config is broken, and leaves the file alone', async () => {
     const file = 'simplellm.agent/config.json'
     pluginFiles.set(file, '{"permission": "manual",}')
