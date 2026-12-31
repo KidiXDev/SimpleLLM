@@ -1,5 +1,7 @@
 # Characters
 
+![The character collection](images/characters.webp)
+
 ## Add a character
 
 Open **Characters** and click **Import** to add character cards, or **New** to write your own. These formats work:

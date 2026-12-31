@@ -2,6 +2,8 @@
 
 The Agent works on tasks in a folder. It can read, search and edit files, run commands and use the web.
 
+![The Agent fixed a bug and shows the changed lines next to the chat](images/agent.webp)
+
 ## Start
 
 1. Choose **Agent** in the sidebar. If it is not there, turn it on in **Settings → Plugins**.

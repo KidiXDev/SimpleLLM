@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="src/assets/logo.svg" width="96" alt="">
+  <img src="src/assets/logo.svg" width="128" alt="">
 </p>
 
 <h1 align="center">SimpleLLM</h1>
@@ -9,11 +9,20 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/KidiXDev/SimpleLLM/releases/latest"><b>Download for Windows, macOS and Linux</b></a>
+  <a href="https://github.com/KidiXDev/SimpleLLM/releases"><img src="https://img.shields.io/github/v/release/KidiXDev/SimpleLLM?include_prereleases&style=flat-square&label=version&color=22b592" alt="Version"></a>
+  <a href="https://github.com/KidiXDev/SimpleLLM/releases"><img src="https://img.shields.io/github/downloads/KidiXDev/SimpleLLM/total?style=flat-square&label=downloads&color=22b592" alt="Total downloads"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-22b592?style=flat-square" alt="Windows, macOS and Linux">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22b592?style=flat-square" alt="MIT License"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/KidiXDev/SimpleLLM/releases/latest"><b>Download</b></a>
   ·
   <a href="docs/README.md">Documentation</a>
-  ·
-  <a href="LICENSE">MIT License</a>
+</p>
+
+<p align="center">
+  <img src="docs/images/showcase.webp" alt="A chat about a rainy day in Kyoto, in front of an Agent task in the dark theme">
 </p>
 
 ## What is it?
@@ -29,6 +38,19 @@ SimpleLLM connects to the AI provider you choose, such as OpenAI, OpenRouter, Gr
 - **Stay organized.** Group chats in projects, pin the important ones, and save prompts you use often.
 - **Go private.** Private chats are never saved to your chat history.
 - **Make it yours.** Light and dark themes, two mascots, and plugins that add new features.
+
+<p align="center">
+  <img src="docs/images/agent.webp" alt="The Agent fixed a bug and shows the changed lines next to the chat">
+</p>
+
+<p align="center">
+  <img src="docs/images/characters.webp" width="49%" alt="The character collection">
+  <img src="docs/images/roleplay.webp" width="49%" alt="A roleplay with a character">
+</p>
+
+<p align="center">
+  <img src="docs/images/themes.webp" alt="The light and dark themes, with the mascots Mochi and Pip">
+</p>
 
 ## Get started
 
