@@ -5,7 +5,6 @@ import {
   EllipsisIcon,
   FolderIcon,
   FolderInputIcon,
-  GhostIcon,
   MonitorIcon,
   MoonIcon,
   PencilIcon,
@@ -63,7 +62,6 @@ import {
   SidebarMenuSubButton,
   SidebarMenuSubItem,
 } from '@/components/ui/sidebar'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useDeleteConfirm } from '@/composables/useDeleteConfirm'
 import { usePluginActions } from '@/composables/usePluginActions'
 import type { Action } from '@/lib/actions'
@@ -141,11 +139,6 @@ const projectChats = computed(() =>
     .slice(0, MAX_PROJECT_CHATS),
 )
 
-function startPrivate() {
-  const c = chats.create({ private: true })
-  router.push(`/c/${c.id}`).catch(reportError)
-}
-
 function startRename(c: Conversation) {
   renaming.value = c
   renameTo.value = c.title
@@ -212,22 +205,7 @@ const THEMES = [
     <SidebarHeader class="gap-3 px-3 pt-3">
       <div class="flex h-8 items-center justify-between pl-1">
         <span class="text-[0.9375rem] font-bold tracking-tight">SimpleLLM</span>
-        <div class="flex items-center gap-1">
-          <ModeSwitch />
-          <Tooltip>
-            <TooltipTrigger as-child>
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label="Private chat"
-                @click="startPrivate"
-              >
-                <GhostIcon />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="right">Private chat</TooltipContent>
-          </Tooltip>
-        </div>
+        <ModeSwitch />
       </div>
       <Button as-child class="press h-10 w-full justify-start gap-2 rounded-xl px-3">
         <RouterLink to="/"><SquarePenIcon /> New chat</RouterLink>
