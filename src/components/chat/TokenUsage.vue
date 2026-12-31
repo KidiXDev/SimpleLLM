@@ -2,14 +2,23 @@
 import { ArrowDownIcon, ArrowUpIcon } from '@lucide/vue'
 import { computed } from 'vue'
 
+import { formatTokens } from '@/lib/numbers'
 import type { Usage } from '@/lib/types'
+import { tokensPerSecond } from '@/lib/usage'
 
 const props = defineProps<{ usage: Usage }>()
 
 const compact = new Intl.NumberFormat(undefined, { notation: 'compact' })
-const label = computed(
-  () =>
-    `${props.usage.prompt.toLocaleString()} tokens in, ${props.usage.completion.toLocaleString()} tokens out`,
+const speed = computed(() => {
+  const rate = tokensPerSecond(props.usage)
+  return rate ? `${formatTokens(rate)} tok/s` : undefined
+})
+const label = computed(() =>
+  [
+    `${props.usage.prompt.toLocaleString()} tokens in`,
+    `${props.usage.completion.toLocaleString()} tokens out`,
+    ...(speed.value ? [speed.value] : []),
+  ].join(', '),
 )
 </script>
 
@@ -26,5 +35,6 @@ const label = computed(
     <span class="inline-flex items-center gap-0.5"
       ><ArrowDownIcon class="size-3" />{{ compact.format(usage.completion) }}</span
     >
+    <span v-if="speed">{{ speed }}</span>
   </span>
 </template>

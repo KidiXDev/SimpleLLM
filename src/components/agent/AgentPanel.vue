@@ -182,10 +182,10 @@ const usage = computed(() =>
         </div>
       </div>
 
-      <div v-if="usage" class="flex items-center gap-2 px-2 py-1.5">
+      <div v-if="usage" class="flex flex-wrap items-center gap-2 px-2 py-1.5">
         <ArrowUpDownIcon class="size-4 shrink-0 text-muted-foreground" />
         <span class="flex-1">Tokens</span>
-        <TokenUsage :usage="usage" />
+        <TokenUsage :usage="usage" class="ml-auto" />
       </div>
     </section>
   </div>

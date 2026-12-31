@@ -55,12 +55,16 @@ export interface ToolStep {
   name: string
   args: string
   round: number
+  /** Lengths of the reply and its reasoning when the tool was called. */
+  at?: number
+  reasoningAt?: number
   result?: string
 }
 
 export interface Usage {
   prompt: number
   completion: number
+  generationMs?: number
 }
 
 export interface AgentConfig {
@@ -125,6 +129,8 @@ export interface Variant {
   run?: AgentRun
   error?: string
   usage?: Usage
+  startedAt?: number
+  elapsed?: number
 }
 
 export type Attachment = { name: string; dataUrl: string } | { name: string; text: string }
