@@ -32,6 +32,10 @@ dist-ssr
 src-tauri/target
 src-tauri/gen/schemas
 
-.impeccable/review/
-.impeccable/questions/
+# AI tooling
+.claude/
+.impeccable/
+DESIGN.md
+PRODUCT.md
+
 .vitest/
