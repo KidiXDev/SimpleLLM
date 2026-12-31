@@ -4,6 +4,7 @@
 
 - **Messages** go to the provider of the chat, along with attached files and instructions.
 - **Searches** and the addresses of pages to read go to the service chosen in **Settings → Web search**.
+- **Tool calls** to [MCP servers](mcp.md) go to the servers you added, if you turned on the MCP plugin.
 - **Update checks** ask GitHub for the latest version when the app starts.
 
 SimpleLLM has no account, analytics or server of its own. Plugins you add can use the network only if you allow it.
@@ -15,7 +16,7 @@ SimpleLLM has no account, analytics or server of its own. Plugins you add can us
 | Chats, characters, projects and settings | `%APPDATA%\dev.simplellm.app\` | `~/Library/Application Support/dev.simplellm.app/` | `~/.config/dev.simplellm.app/` |
 | API keys                                 | Credential Manager             | Keychain                                           | GNOME Keyring or KWallet       |
 
-Agent chats, plugin settings and skills are in `.config/simplellm/plugins/` in your home folder on every system.
+Agent chats, plugin settings and skills are in `.config/simplellm/plugins/` in your home folder on every system. Keys and tokens of MCP servers are stored there as plain text.
 
 Private chats are kept in memory only. Files the Agent makes for a private chat are in the system's temporary folder and are deleted when the app closes.
 

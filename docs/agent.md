@@ -45,3 +45,7 @@ When a chat gets long, the Agent summarizes it and carries on. Use `/compact` to
 ## Instructions and skills
 
 The Agent follows an `AGENTS.md` or `CLAUDE.md` file in your folder. It also finds skills in `.agents/skills` and `.claude/skills`, both in your folder and in your home folder.
+
+## More tools
+
+The Agent can also use the tools of [MCP servers](mcp.md).

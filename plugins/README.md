@@ -1,6 +1,6 @@
 # Plugins
 
-Every plugin is a folder with a `manifest.json` and a CommonJS `main.js`. The folders here, [agent](agent) and [clock](clock), are bundled with the app. They use the same format, sandbox and API as any other plugin.
+Every plugin is a folder with a `manifest.json` and a CommonJS `main.js`. The folders here, [agent](agent), [clock](clock) and [mcp](mcp), are bundled with the app. They use the same format, sandbox and API as any other plugin.
 
 - **Bundled**: add a folder here with those two files. It is picked up at build time, and its entry file must be `main.js`.
 - **Local**: choose **Settings → Plugins → Load folder**. After editing the files, click **Reload**. [word-count](../examples/plugins/word-count) is a complete example.
@@ -24,7 +24,7 @@ module.exports = plugin
   "description": "Writes a draft, then improves it.",
   "publisher": "Example",
   "version": "1.0.0",
-  "host": "^1.3.0",
+  "host": "^1.4.0",
   "permissions": ["model"],
   "main": "main.js",
   "contributes": {
@@ -38,9 +38,9 @@ module.exports = plugin
 ```
 
 - `id`: lowercase letters, digits, dots and dashes. Must be unique.
-- `host`: the plugin API range the plugin works with. The current API is `1.3.0`.
+- `host`: the plugin API range the plugin works with. The current API is `1.4.0`.
 - `contributes.modes`: chat modes the plugin registers. With `"folder": true` the mode can use file and command tools in the folder or project the user chooses, or in a temporary folder until they do.
-- `contributes.settings`: shown on the plugin's own page, `/plugin/<id>`, which opens from **Settings → Plugins**. Types are `number`, `text` (`"multiline": true` gives a larger field), `boolean` and `select` (with `options`). Settings are stored as plain text, so do not use them for passwords. For plugins with a mode, the app reads these keys itself:
+- `contributes.settings`: shown on the plugin's own page, `/plugin/<id>`, which opens from **Settings → Plugins**. Types are `number`, `text` (`"multiline": true` gives a larger field), `boolean` and `select` (with `options`). Settings are stored as plain text, so do not use them for passwords. With `"restart": true`, changing the setting starts the plugin again. For plugins with a mode, the app reads these keys itself:
   - `commandTimeout` (`number`): how many seconds a command may run.
   - `homeSkills` (`boolean`): whether skills from the user's home folder are used.
   - `permission` (`select` with `auto`, `manual` or `plan`): the permission mode of new chats. Only for bundled plugins. Chats of other plugins start in `manual`.
@@ -55,7 +55,7 @@ module.exports = plugin
 | `library:write`   | `library.save` and `library.remove`                                        |
 | `workspace:read`  | `files.pickFolder`, `read`, `list`, `glob`, `grep`, and tools that read    |
 | `workspace:write` | `files.write`, and tools that write                                        |
-| `process:exec`    | `process.run`, and tools that run commands                                 |
+| `process:exec`    | `process.*`, and tools that run commands                                   |
 | `web`             | `web.fetch`, `web.search`, and tools that use the network                  |
 
 `storage`, `settings` and `ui` need no permission.
@@ -83,7 +83,7 @@ A plugin can bring skills: `skills/<name>/SKILL.md`, with a `description` in its
 
 ## Contributions
 
-Register these on the `context` given to `activate`, before it finishes.
+Register these on the `context` given to `activate`, before it finishes. Only tools can also be registered later, for example once a server has answered.
 
 - **Modes** answer the messages of a chat: `context.modes.register({ id, run(run) {} })`. `run.model.turn({ system, tools })` streams a model reply into the chat, `run.tools.call(call)` runs a tool the model asked for, and `run.write(text)` adds text without a model. [agent/main.js](agent/main.js) is a complete mode.
   - `run.folders` lists the chat's folders, the primary one first. With one, paths are relative to it. With several, paths start with a folder's name, such as `api/src/main.ts`. Paths without one are in the primary folder. Every `run_command` call starts in the primary folder, unless it names another one in `folder`.
@@ -112,6 +112,6 @@ Every call returns a promise and rejects with an error when a permission is miss
 - Plugins run in a Web Worker. They have no access to the page, the network, files or the app's storage except through this API. Views run in a sandboxed frame with inline scripts, styles and `data:` images only.
 - Private chats and provider addresses and keys are never available through `chats` and `models`. A menu command run on a private chat does receive that chat.
 - `files` and `process` only accept the folders of a chat, or one the user picked through `files.pickFolder` since the plugin was turned on.
-- While the plugin is running a mode or a tool, `files.write`, `process.run` and `web` are refused. Use `tools.call` there, so that the chat's permission mode, approvals and undo apply.
+- While the plugin is running a mode or a tool, `files.write`, `process.run`, `process.start`, `process.write` and `web` are refused. Use `tools.call` there, so that the chat's permission mode, approvals and undo apply. Tools with the `network` effect can still use `web.fetch` and `process.write`, because the chat has already allowed the call.
 - Chats a plugin creates ask the user before changes and commands. `chats.send` to a chat the user has set to Auto also needs `workspace:write` and `process:exec`.
-- `process.run` uses `cmd.exe` on Windows and `sh` elsewhere.
+- `process.run` uses `cmd.exe` on Windows and `sh` elsewhere. `process.start` uses no shell, and its program stops with the plugin.
