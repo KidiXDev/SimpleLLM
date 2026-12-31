@@ -10,6 +10,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { openExternal } from '@/lib/links'
 import { reportError } from '@/lib/notify'
+import { checkForUpdate } from '@/lib/updater'
 import { useCharacters } from '@/stores/characters'
 import { useChats } from '@/stores/chats'
 import { usePlugins } from '@/stores/plugins'
@@ -38,6 +39,7 @@ onMounted(async () => {
     reportError(e)
   }
   ready.value = true
+  if (import.meta.env.PROD) checkForUpdate().catch((e: unknown) => console.warn(e))
 })
 
 // The webview would otherwise navigate away from the app on any external link.
@@ -56,7 +58,6 @@ function keepModalOpen(event: PointerEvent) {
   if (modals.value?.childElementCount) event.stopPropagation()
 }
 
-// Keeps the webview's Reload/Inspect menu away, but leaves it for text editing and selections.
 function suppressNativeMenu(event: MouseEvent) {
   const target = event.target as HTMLElement | null
   if (target?.closest('input, textarea, [contenteditable]')) return

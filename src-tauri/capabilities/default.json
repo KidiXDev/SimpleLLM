@@ -16,6 +16,7 @@
     "fs:allow-write-file",
     "fs:allow-write-text-file",
     "opener:default",
+    "updater:default",
     {
       "identifier": "http:default",
       "allow": [{ "url": "http://*:*" }, { "url": "https://*:*" }]

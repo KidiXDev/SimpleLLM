@@ -43,6 +43,11 @@ fn secret_delete(name: String) -> Result<(), String> {
     }
 }
 
+#[tauri::command]
+fn restart(app: tauri::AppHandle) {
+    app.request_restart();
+}
+
 fn migrations() -> Vec<Migration> {
     vec![
         Migration {
@@ -138,6 +143,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(process::Procs::default())
         .manage(views::Views::default())
@@ -157,6 +163,7 @@ pub fn run() {
             secret_set,
             secret_get,
             secret_delete,
+            restart,
             workspace::ws_read,
             workspace::ws_write,
             workspace::ws_list,
@@ -182,13 +189,14 @@ pub fn run() {
             snapshot::snapshot_delete,
             temp::temp_open,
             temp::temp_delete,
+            temp::temp_delete_private,
             views::view_set
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
-                temp::delete_private(app);
+                temp::temp_delete_private(app.clone());
             }
         });
 }

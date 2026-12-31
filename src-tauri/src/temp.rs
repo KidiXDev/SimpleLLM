@@ -1,5 +1,3 @@
-//! Folders of agent chats in the system's temp folder: one to work in when the user chose none, and
-//! a scratchpad.
 use std::{
     collections::HashSet,
     fs,
@@ -13,7 +11,6 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::snapshot::check_id;
 
-/// Folders of private chats, which go away with the app.
 #[derive(Default)]
 pub struct PrivateTemp(Mutex<HashSet<PathBuf>>);
 
@@ -76,7 +73,8 @@ pub fn temp_delete(id: String) -> Result<(), String> {
     delete(&locate(&id)?)
 }
 
-pub fn delete_private(app: &AppHandle) {
+#[tauri::command(async)]
+pub fn temp_delete_private(app: AppHandle) {
     for dir in app.state::<PrivateTemp>().0.lock().unwrap().drain() {
         let _ = delete(&dir);
     }

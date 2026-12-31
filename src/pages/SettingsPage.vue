@@ -6,6 +6,7 @@ import {
   FileUpIcon,
   GlobeIcon,
   HardDriveDownloadIcon,
+  InfoIcon,
   MessagesSquareIcon,
   PuzzleIcon,
   MonitorIcon,
@@ -32,6 +33,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import MochiPet from '@/components/pet/MochiPet.vue'
 import PixelPet from '@/components/pet/PixelPet.vue'
 import Segmented from '@/components/Segmented.vue'
+import AboutSection from '@/components/settings/AboutSection.vue'
 import ArchivedChats from '@/components/settings/ArchivedChats.vue'
 import KeylessRows from '@/components/settings/KeylessRows.vue'
 import PluginsSection from '@/components/settings/PluginsSection.vue'
@@ -87,6 +89,7 @@ const SECTIONS = [
   { id: 'chats', label: 'Chats', icon: MessagesSquareIcon },
   { id: 'plugins', label: 'Plugins', icon: PuzzleIcon },
   { id: 'appearance', label: 'Appearance', icon: PaletteIcon },
+  { id: 'about', label: 'About', icon: InfoIcon },
 ] as const
 
 const MASCOTS: { value: Mascot; label: string }[] = [
@@ -495,6 +498,10 @@ const restore = () => runRestore().catch(reportError)
                 <p class="px-1 text-xs text-muted-foreground">API keys are not included.</p>
               </div>
               <ArchivedChats />
+            </template>
+
+            <template v-else-if="section === 'about'">
+              <AboutSection />
             </template>
 
             <template v-else>
