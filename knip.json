@@ -1,7 +1,14 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["src/main.ts", "{src,plugins}/**/*.test.ts", "plugins/sdk.ts", "plugins/*/main.js"],
-  "project": ["src/**/*.{ts,vue}", "plugins/**/*.{ts,js}"],
+  "entry": [
+    "src/main.ts",
+    "{src,plugins}/**/*.test.ts",
+    "plugins/sdk.ts",
+    "plugins/*/main.js",
+    "dev/main.ts",
+    "dev/cli.ts"
+  ],
+  "project": ["src/**/*.{ts,vue}", "plugins/**/*.{ts,js}", "dev/**/*.ts"],
   "ignore": ["src/components/ui/**"],
   "ignoreDependencies": [
     "tw-animate-css",

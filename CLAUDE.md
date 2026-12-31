@@ -38,3 +38,9 @@ release. Add a tool name to select part of the graph. For example, run
 - [ ] If setup, runtime, or package-manager behavior looks wrong, run `vp env doctor` and include its output when asking for help.
 
 <!--VITE PLUS END-->
+
+# Checking UI changes in this project
+
+Use `vp run ui` to see a UI change work. Do not write your own Tauri mock or start a dev server for it. It opens the app with a fake backend, plays a chat, runs steps such as `done`, `click:Allow` and `shot`, prints the page as text, and exits with 1 when the page logs an error. Run it without arguments for the scenarios and steps, for example `vp run ui approval done click:Allow done shot`.
+
+Add missing chats to `dev/scenarios.ts` and missing Rust commands to `COMMANDS` in `dev/backend.ts`, so the next check can use them. See `docs/development.md`.

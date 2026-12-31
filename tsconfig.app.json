@@ -19,5 +19,6 @@
     },
     "lib": ["ES2023", "DOM", "DOM.Iterable"]
   },
-  "include": ["src/**/*.ts", "src/**/*.vue", "plugins/**/*.ts", "plugins/**/*.js"]
+  "include": ["src/**/*.ts", "src/**/*.vue", "plugins/**/*.ts", "plugins/**/*.js", "dev/**/*.ts"],
+  "exclude": ["dev/cli.ts"]
 }

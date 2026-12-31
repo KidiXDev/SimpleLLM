@@ -24,6 +24,7 @@ vp run dev
 | `vp test`           | Run the unit tests                                |
 | `vp run check`      | Check format, lint, types, unused code and copies |
 | `vp run check:rust` | Run `cargo fmt` and `clippy`                      |
+| `vp run ui`         | Drive the app with a fake backend, see below      |
 | `vp run build`      | Build the installer                               |
 
 The build makes an installer on Windows, a `.dmg` on macOS, and a `.deb` and an AppImage on Linux, in `src-tauri/target/release/bundle/`.
@@ -38,6 +39,25 @@ The build makes an installer on Windows, a `.dmg` on macOS, and a `.deb` and an 
 | `src-tauri/migrations/` | Database migrations. Never edit one that was released                |
 | `plugins/`              | Bundled plugins, the plugin API and [its docs](../plugins/README.md) |
 | `examples/plugins/`     | Example plugins                                                      |
+| `dev/`                  | The fake backend and `vp run ui`. Not part of the build              |
+
+## Try the UI without a model
+
+`vp run ui` opens the app in a hidden Edge or Chrome window with a fake backend, plays a chat, runs your steps and exits. It needs no API key, no Rust build and no running server. It is made for coding agents, and works in scripts too.
+
+```bash
+vp run ui                                             # list the scenarios and steps
+vp run ui agent                                       # play a full Agent task, print the page as text
+vp run ui approval done click:Allow done shot         # answer an approval, take a screenshot
+vp run ui agent --delay 120 "wait:Run the tests" shot # catch a reply halfway
+vp run ui open:settings shot --dark
+```
+
+- Screenshots and requests are saved in `node_modules/.ui/`.
+- To add a chat, add an entry to `dev/scenarios.ts`. Its name is also a model in the app.
+- When the app calls a new Rust command, add an answer to `COMMANDS` in `dev/backend.ts`.
+
+To click through it yourself, run `vp dev` and open <http://localhost:1420/dev/>. Pick a scenario as the model, or start one with `/dev/?run=agent`.
 
 ## Commit messages
 
