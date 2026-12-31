@@ -36,7 +36,6 @@ const MAX_NOTIFY_CHARS = 300
 const MAX_STORAGE_CHARS = 5_000_000
 const DEFAULT_COMMAND_TIMEOUT = 120
 const MAX_COMMAND_TIMEOUT = 3600
-/** What a chat in Auto can do without the user's approval. */
 const UNATTENDED = ['workspace:write', 'process:exec'] as const
 const ROLES = ['system', 'user', 'assistant'] as const
 
@@ -76,7 +75,6 @@ const record = (value: unknown) => (isRecord(value) ? value : {})
 const number = (value: unknown, fallback: number) =>
   typeof value === 'number' && Number.isFinite(value) ? value : fallback
 
-/** Sets the given text `fields` on an existing item, or on a new one made from `blank`. */
 function patched<T extends { id: string }>(
   items: T[],
   blank: Omit<T, 'id'>,
@@ -227,7 +225,6 @@ function createStorage(pluginId: string) {
   return { data, change }
 }
 
-/** Runs the API calls of one plugin: checks its permissions and every argument it sends. */
 export function createApi(manifest: PluginManifest, host: ApiHost): ApiCall {
   const chats = useChats()
   const settings = useSettings()

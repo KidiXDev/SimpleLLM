@@ -14,7 +14,6 @@ export function useHighlightedCode(
   watch(
     () => toValue(language),
     (lang, _, onCleanup) => {
-      // Highlighting runs in the browser. The server renders the plain lines.
       if (typeof window === 'undefined') return
 
       let cancelled = false
@@ -30,8 +29,6 @@ export function useHighlightedCode(
     { immediate: true },
   )
 
-  // The complete lines, highlighted. While the code streams, only the new
-  // lines are tokenized, starting from the grammar state of the last one.
   let done: {
     highlighter: Highlighter | null
     text: string
@@ -63,7 +60,6 @@ export function useHighlightedCode(
       }
     }
 
-    // The last line is still being written, so it is tokenized on every change.
     const tail = current.highlight(code.slice(end), done.state).lines[0] ?? []
 
     return [...done.lines, tail]

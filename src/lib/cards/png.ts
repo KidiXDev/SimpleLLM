@@ -59,7 +59,6 @@ function encodeChunk(type: string, data: Uint8Array): Uint8Array {
   return out
 }
 
-/** Replaces tEXt chunks with the given keywords and inserts the new ones before IEND. */
 export function writeTextChunks(bytes: Uint8Array, entries: Record<string, string>): Uint8Array {
   const parts: Uint8Array[] = [new Uint8Array(SIGNATURE)]
   for (const chunk of readChunks(bytes)) {

@@ -1,4 +1,3 @@
-/** Plugin files kept in memory, in place of the native commands. */
 export const pluginFiles = new Map<string, string>()
 
 interface Args {
@@ -6,7 +5,6 @@ interface Args {
   content?: string
 }
 
-/** The result of a plugin file command, or undefined for any other command. */
 export function pluginData(cmd: string, { path = '', content = '' }: Args = {}): unknown {
   switch (cmd) {
     case 'plugin_data_read':

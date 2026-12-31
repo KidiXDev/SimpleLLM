@@ -18,7 +18,6 @@ import type { Component } from 'vue'
 import type { AgentRun, ToolItem } from '@/lib/types'
 import type { DiffLine } from '@/plugins/host/changes'
 
-/** Whether a run did more than answer, so it has a header above its answer. */
 export function hasActivity(run: AgentRun): boolean {
   const [first, ...rest] = run.items.filter((i) => i.type === 'tool' || i.text.trim())
   return !!run.todos?.length || !!rest.length || (!!first && first.type !== 'text')
@@ -64,7 +63,6 @@ export function toolInfo(item: ToolItem): { icon: Component; title: string } {
 const mark = (change: DiffLine['change'], list: string[]) =>
   list.map((line) => ({ change, text: line }))
 
-/** What a file tool changes: lines around the edit that stay the same are not marked. */
 export function fileDiff(item: ToolItem): DiffLine[] | null {
   const args = parseArgs(item.args)
   const lines = (key: string) => text(args[key]).split('\n')

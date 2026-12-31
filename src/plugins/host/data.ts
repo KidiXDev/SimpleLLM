@@ -8,7 +8,6 @@ type Json = Record<string, unknown>
 
 const queues = new Map<string, Promise<unknown>>()
 
-/** Runs the reads and writes of one file one after the other. */
 function inOrder<T>(path: string, job: () => Promise<T>): Promise<T> {
   const next = (queues.get(path) ?? Promise.resolve()).then(job, job)
   queues.set(path, next)
@@ -41,7 +40,6 @@ async function parse(path: string): Promise<Json> {
 
 export const readJson = (path: string) => inOrder(path, () => parse(path))
 
-/** Changes a file the user may have edited since it was last read, and returns what it holds. */
 export const updateJson = (path: string, edit: (values: Json) => Json) =>
   inOrder(path, async () => {
     const values = edit(await parse(path))
@@ -51,15 +49,12 @@ export const updateJson = (path: string, edit: (values: Json) => Json) =>
 
 const chatId = (path: string) => path.replace(/^.*\/(.*)\.jsonl$/, '$1')
 
-/** IDs of the plugin chats with a message containing `query`. */
 export const searchSessions = async (query: string) =>
   (await invoke<string[] | null>('session_search', { query })) ?? []
 
-/** Messages of plugin chats, one per line in `<plugin id>/sessions/<chat id>.jsonl`. */
 export function createSessions() {
   let known: Promise<Map<string, string>> | undefined
 
-  /** A session stays where it is, also when the chat's mode changes or its plugin is removed. */
   async function paths() {
     known ??= invoke<string[] | null>('session_list').then(
       (found) => new Map((found ?? []).map((path) => [chatId(path), path])),

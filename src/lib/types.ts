@@ -8,10 +8,8 @@ export interface Provider {
   baseUrl: string
   headers: Record<string, string>
   models: string[]
-  /** Tokens by model, for the models whose limit the provider reports. */
   contextLimits: Record<string, number>
   modelId: string | null
-  /** For its chats that have no value of their own. */
   defaults: ChatOptions
 }
 
@@ -22,7 +20,6 @@ export function providerModelIds(provider: Provider): string[] {
 
 export const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 
-/** Sent with every request as they are; what is left out is up to the provider. */
 export interface Params {
   temperature?: number
   top_p?: number
@@ -37,7 +34,6 @@ export interface ChatOptions {
   systemPrompt: string
   params: Params
   contextTokens: number | null
-  /** Tokens from which an agent chat is summarized. */
   compactTokens: number | null
   webSearch: boolean | null
   vision: boolean | null
@@ -68,9 +64,7 @@ export interface Usage {
 }
 
 export interface AgentConfig {
-  /** The plugin mode that answers in this chat. */
   mode: string
-  /** The chat's own folder, used unless its project has folders. */
   root: string
   permission: Permission
 }
@@ -86,24 +80,20 @@ export type RunItem =
       effect: Effect
       status: 'awaiting' | 'running' | 'done' | 'denied' | 'error'
       result?: string
-      /** Set while waiting: why approval is needed and whether "Always allow" applies. */
       approval?: { reasons: string[]; always: boolean }
     }
 
 export type ToolItem = Extract<RunItem, { type: 'tool' }>
 
-/** A binary or very large file has no counts. */
 export interface LineCounts {
   added: number | null
   removed: number | null
 }
 
-/** State of one folder before a run, so the files the run changed can be restored. */
 export interface Checkpoint {
   id: string
   root: string
   tree: string
-  /** State after the run. */
   after?: string
   files: string[]
 }
@@ -114,7 +104,6 @@ export interface AgentRun {
   items: RunItem[]
   todos?: Todo[]
   plan?: string
-  /** Replaces turns up to `summaryTurn`, and the chat before the run, in the model's context. */
   summary?: string
   summaryTurn?: number
   startedAt?: number
@@ -124,10 +113,8 @@ export interface AgentRun {
   /** Checkpoint of runs saved before projects could have several folders. */
   snapshot?: string
   changes?: string[]
-  /** Lines changed in each of the `changes`. */
   counts?: Record<string, LineCounts>
   reverted?: boolean
-  /** Tokens in the model's context after its last turn. */
   context?: number
 }
 
@@ -150,7 +137,6 @@ export interface Message {
   attachments?: Attachment[]
 }
 
-/** `agent` chats are answered by a plugin's mode, named in `AgentConfig.mode`. */
 export type ChatMode = 'chat' | 'roleplay' | 'agent'
 
 export interface Conversation extends ChatOptions {
@@ -193,7 +179,6 @@ export interface Project {
   name: string
   instructions: string
   workspaceId: string | null
-  /** Folders its agent chats work in. */
   folders: string[]
 }
 

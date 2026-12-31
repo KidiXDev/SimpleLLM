@@ -4,9 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { readText } from './tools'
 
 export interface Skill extends SkillInfo {
-  /** Absolute path, or null for a skill bundled with the app. */
   folder: string | null
-  /** Reads a file of the skill by its path in the skill's folder. */
   read(file: string): Promise<string>
 }
 
@@ -25,7 +23,6 @@ function unquote(value: string): string {
   return quote === '"' ? text.replace(/\\(["\\])/g, '$1') : text.replace(/''/g, "'")
 }
 
-/** Top-level text values of a YAML header, including folded and block ones, joined to one line. */
 export function parseFrontmatter(content: string): Record<string, string> {
   const fields: Record<string, string> = {}
   let key = ''
@@ -59,17 +56,12 @@ export function createSkill(
 
 export const fromFile = (file: SkillFile) => createSkill(file.name, file.content, file.folder)
 
-/** Keeps the first skill with each name. */
 export function uniqueSkills(all: readonly Skill[]): Skill[] {
   const skills = new Map<string, Skill>()
   for (const skill of all) if (!skills.has(skill.name)) skills.set(skill.name, skill)
   return [...skills.values()]
 }
 
-/**
- * Skills in the given folders, then those in the home folder, then those of plugins. The first one
- * with a name wins, so a user can replace a plugin's skill.
- */
 export async function loadSkills(
   roots: readonly string[],
   home: boolean,

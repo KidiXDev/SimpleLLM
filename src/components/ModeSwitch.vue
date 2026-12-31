@@ -25,7 +25,6 @@ const options = computed(() => [
   ...plugins.activeModes.map((m) => ({ value: m.id, label: m.label, icon: modeIcon(m.id) })),
 ])
 
-/** Changes the mode of an empty chat, or starts a new one. */
 async function setMode(next: string) {
   const c = conversation.value
   if (c && c.mode !== 'roleplay' && chats.messages[c.id]?.length === 0) {

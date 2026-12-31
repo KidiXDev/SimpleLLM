@@ -25,7 +25,6 @@ export const useProjects = defineStore('projects', () => {
   const byId = (id: string | null) => projects.value.find((p) => p.id === id)
   const filesOf = (projectId: string | null) => files.value.filter((f) => f.projectId === projectId)
 
-  /** The folders a chat works in: its project's, or its own. */
   function foldersOf(c: Conversation): string[] {
     const shared = byId(c.projectId)?.folders ?? []
     if (shared.length) return shared

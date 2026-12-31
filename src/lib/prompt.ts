@@ -152,20 +152,17 @@ const DEFAULT_REPLY_TOKENS = 1024
 export const AUTO_COMPACT_TOKENS = 400_000
 export const MAX_COMPACT_SHARE = 0.9
 
-/** What the context limit leaves for the prompt. */
 export const promptBudget = ({
   contextTokens,
   params,
 }: Pick<ResolvedOptions, 'contextTokens' | 'params'>) =>
   contextTokens - (params.max_tokens ?? DEFAULT_REPLY_TOKENS)
 
-/** The tokens from which an agent chat is summarized: as chosen, if the context limit allows it. */
 export const compactAt = (
   options: Pick<ResolvedOptions, 'contextTokens' | 'compactTokens' | 'params'>,
 ) =>
   Math.min(options.compactTokens, options.contextTokens * MAX_COMPACT_SHARE, promptBudget(options))
 
-/** Drops what a run's summary covers, but keeps the message the run answers. */
 function sinceSummary(history: Message[], pending: Variant | undefined): Message[] {
   const run = pending?.run?.summary
     ? history.length
@@ -176,8 +173,6 @@ function sinceSummary(history: Message[], pending: Variant | undefined): Message
 const expandMessage = (m: Message): ApiMessage[] =>
   m.role === 'user' ? [{ role: 'user', content: userContent(m) }] : expandVariant(activeVariant(m))
 
-/** Builds the request messages for `history`; `pending` is the assistant variant being generated.
- *  The oldest history is dropped until the estimate fits `budget` tokens; the newest message is always kept. */
 export function buildMessages(
   ctx: PromptContext,
   history: Message[],
@@ -219,10 +214,6 @@ export function greetings(card: CardData, persona: Persona | undefined): string[
 const ELIDED = '[Output removed to save context. Run the tool again if needed.]'
 const PROTECTED_TOOL_TOKENS = 40_000
 
-/**
- * Blanks old tool results: those beyond the newest 40k tokens of tool output, then the oldest
- * until `messages` fit `budget`. Results after the last assistant turn always stay.
- */
 export function fitToolResults(messages: ApiMessage[], budget: number): ApiMessage[] {
   const lastAssistant = messages.findLastIndex((m) => m.role === 'assistant')
   const stale = new Set<number>()

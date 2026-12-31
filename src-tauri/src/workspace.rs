@@ -217,8 +217,6 @@ pub fn glob(root: &str, pattern: &str) -> Result<Listing, String> {
     Ok(Listing { entries, truncated })
 }
 
-/// Files and folders whose path contains `query`, ignoring case. Names that start with it come
-/// first, then names that contain it, then shorter paths.
 pub fn find(root: &str, query: &str) -> Result<Vec<String>, String> {
     let root = canonical_root(root)?;
     let query = query.to_lowercase();

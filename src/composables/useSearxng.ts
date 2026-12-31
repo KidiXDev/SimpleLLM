@@ -83,7 +83,6 @@ function parsePullEvent(line: string): PullEvent {
   }
 }
 
-/** Adds up the layers of a download from the JSON lines of `docker compose pull`. */
 export function trackPull() {
   const layers = new Map<string, { current: number; total: number }>()
   let extracting = false

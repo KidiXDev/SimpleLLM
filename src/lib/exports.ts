@@ -15,7 +15,6 @@ export async function exportConversation(c: Conversation) {
   }
 }
 
-/** Returns the last imported chat, if any. */
 export async function importChats(): Promise<Conversation | undefined> {
   const chats = useChats()
   let last: Conversation | undefined

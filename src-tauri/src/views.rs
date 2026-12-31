@@ -12,7 +12,6 @@ const CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'un
     img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; \
     form-action 'none'; sandbox allow-scripts";
 
-/// Plugin view documents, by the token the frame loads them with.
 #[derive(Default)]
 pub struct Views(Mutex<HashMap<String, String>>);
 

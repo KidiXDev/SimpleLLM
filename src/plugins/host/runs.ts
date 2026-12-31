@@ -64,10 +64,8 @@ export interface RunInput {
   endpoint: Endpoint
   context: PromptContext
   budget: number
-  /** Tokens in the context from which it is summarized. */
   compactAt: number
   signal: AbortSignal
-  /** Saves `message`, or the one that holds this run. */
   persist: (message?: Message) => Promise<void>
 }
 
@@ -113,7 +111,6 @@ const lastTurn = (run: AgentRun) => Math.max(-1, ...run.items.map((i) => i.turn)
 const latestRun = (history: Message[]) =>
   history.findLastIndex((m) => activeVariant(m).run?.items.length)
 
-/** Replaces the chat up to its last run with a summary in the model's context. */
 export async function compactHistory(
   input: Pick<
     RunInput,
@@ -152,7 +149,6 @@ const EFFECT_REQUESTS: Record<Effect, PermissionRequest[]> = {
   network: [{ kind: 'web' }],
 }
 
-/** The text of the last turn that has any: the run's answer. */
 function finalText(run: AgentRun): string {
   const texts = run.items.filter((i) => i.type === 'text' && i.text.trim())
   const last = texts.at(-1)?.turn
@@ -169,7 +165,6 @@ const savedCheckpoints = (c: Conversation, run: AgentRun): Checkpoint[] | undefi
     ? [{ id: c.id, root: c.agent.root, tree: run.snapshot, files: run.changes ?? [] }]
     : undefined)
 
-/** Checkpoints of the folders before the run, so its file changes can be reverted. */
 async function takeCheckpoints(c: Conversation, workspace: Workspace, run: AgentRun) {
   if (c.private) return
   run.checkpoints = savedCheckpoints(c, run) ?? []
@@ -449,7 +444,6 @@ export async function runMode(input: RunInput): Promise<void> {
     }
   }
 
-  /** Loads the skills and files the user's message names, as if the model had asked for them. */
   async function loadReferences() {
     const last = input.history.at(-1)
     if (!root || !last || run.items.length) return
@@ -528,7 +522,6 @@ export async function runMode(input: RunInput): Promise<void> {
   }
 }
 
-/** Restores the files a run changed to how they were before it started. */
 export async function revertRun(c: Conversation, run: AgentRun): Promise<void> {
   const changed = (savedCheckpoints(c, run) ?? []).filter(({ files }) => files.length)
   if (!changed.length) return

@@ -14,14 +14,12 @@ export interface HostToolContext extends ToolContext {
   callId: string
   workspace: Workspace
   skills: readonly Skill[]
-  /** Paths read in this run, with the mtime they had, so writes can detect outside edits. */
   reads: Map<string, number>
   timeout: number
   search: WebSearchConfig | null
 }
 
 export interface HostToolSpec extends ToolSpec<HostToolContext> {
-  /** Permission requests for one call; tools without it are judged by their effect. */
   requests?(args: Record<string, unknown>, workspace: Workspace): PermissionRequest[]
 }
 
@@ -68,7 +66,6 @@ export const writeText = (root: string, path: string, content: string, expectedM
 export const listFiles = (root: string, path: string, depth: number) =>
   invoke<FileList>('ws_list', { root, path, depth: Math.min(depth, MAX_LIST_DEPTH) })
 
-/** Files and folders whose path contains `query`, best matches first. */
 export async function findPaths(workspace: Workspace, query: string): Promise<string[]> {
   const named = workspace.folders.find((f) => query.startsWith(`${f.name}/`))
   const only = workspace.folders.length > 1 ? named : undefined
@@ -92,7 +89,6 @@ const IMAGE_TYPES: Record<string, string> = {
   webp: 'image/webp',
 }
 
-/** The image at a path of the workspace, or null when the path is not an image. */
 export async function readImage(workspace: Workspace, given: string): Promise<File | null> {
   const type = IMAGE_TYPES[given.split('.').at(-1)?.toLowerCase() ?? '']
   if (!type) return null
@@ -119,7 +115,6 @@ interface CommandRequest {
   onOutput?: (chunk: string) => void
 }
 
-/** Runs a shell command and stops it when `signal` aborts. */
 export async function runCommand({ signal, onOutput, ...request }: CommandRequest) {
   let output = ''
   const channel = new Channel<string>((chunk) => {
@@ -170,7 +165,6 @@ function fileRequests(
 const editRequests = (args: Record<string, unknown>, workspace: Workspace) =>
   fileRequests('edit', str(args['path']), workspace)
 
-/** Reads a file by its path in the workspace and remembers when it last changed. */
 async function readTracked(tc: HostToolContext, given: string) {
   const { folder, path } = tc.workspace.locate(given)
   const file = await readText(folder.path, path)
@@ -194,7 +188,6 @@ async function writeTracked(
 const listed = ({ entries, truncated }: FileList, empty: string) =>
   entries.length ? entries.join('\n') + (truncated ? TRUNCATED : '') : empty
 
-/** Lists a path of the workspace; with several folders, "." is all of them. */
 export async function listWorkspace(
   workspace: Workspace,
   given: string,

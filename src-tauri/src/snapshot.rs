@@ -21,7 +21,6 @@ const GIT_TIMEOUT: Duration = Duration::from_secs(30);
 /// Git refuses to write an index another process is writing, which would lose a run's checkpoint.
 static GIT_LOCK: Mutex<()> = Mutex::const_new(());
 
-/// What changed since a checkpoint, and the checkpoint of the state after it.
 #[derive(Serialize)]
 pub struct Changes {
     tree: String,
@@ -154,7 +153,6 @@ pub async fn snapshot_revert(
     revert(&dir, &root, &from, &files).await
 }
 
-/// Removes the checkpoints of a chat: `id` for its first folder and `id-1`, `id-2`… for the others.
 fn delete(base: &Path, id: &str) -> Result<(), String> {
     git_dir(base, id)?;
     let Ok(entries) = fs::read_dir(base.join("snapshots")) else {

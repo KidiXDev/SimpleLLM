@@ -1,4 +1,3 @@
-//! Files of plugins in ~/.config/simplellm/plugins/<plugin id>: config, storage, skills, sessions.
 use std::{
     fs,
     io::ErrorKind,
@@ -74,7 +73,6 @@ fn delete(base: &Path, path: &str) -> Result<(), String> {
     }
 }
 
-/// Every session as `<plugin id>/sessions/<chat id>.jsonl`.
 fn sessions(base: &Path) -> Vec<String> {
     let names = |dir: PathBuf| {
         fs::read_dir(dir)
@@ -96,7 +94,6 @@ fn sessions(base: &Path) -> Vec<String> {
         .collect()
 }
 
-/// IDs of the chats with a message containing `query`, case-insensitive for ASCII.
 fn search(base: &Path, query: &str) -> Vec<String> {
     let query = query.to_ascii_lowercase();
     let matches = |line: &str| {

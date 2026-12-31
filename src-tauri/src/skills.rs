@@ -1,4 +1,3 @@
-//! Finds agent skills: folders with a SKILL.md, in the project's folders and the home folder.
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -18,7 +17,6 @@ pub struct SkillFile {
     content: String,
 }
 
-/// The skills in a folder of skill folders.
 pub fn find(folder: &Path) -> Vec<SkillFile> {
     let mut found: Vec<SkillFile> = fs::read_dir(folder)
         .into_iter()
@@ -45,7 +43,6 @@ fn find_in_root(root: &Path) -> Vec<SkillFile> {
     found
 }
 
-/// Skills of each root in order, then those in the home folder if `home` is set.
 #[tauri::command]
 pub fn skill_files(app: AppHandle, roots: Vec<PathBuf>, home: bool) -> Vec<SkillFile> {
     roots

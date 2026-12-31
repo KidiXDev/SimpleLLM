@@ -91,7 +91,6 @@ export function emptyCard(name = 'New character'): CardV3 {
   return normalizeCard({ spec: 'chara_card_v3', data: { name } })
 }
 
-/** Accepts V1 (flat TavernAI / Pygmalion), V2 and V3 card JSON. */
 export function normalizeCard(raw: unknown): CardV3 {
   if (!isObj(raw)) throw new Error('Invalid character card')
   const versioned = raw['spec'] === 'chara_card_v3' || raw['spec'] === 'chara_card_v2'

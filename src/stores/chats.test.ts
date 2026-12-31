@@ -327,7 +327,6 @@ describe('chats store', () => {
       apiKey: 'key',
     })
     stream.mockImplementation(async () => {
-      // Fail an extra request immediately so a regression cannot hang the suite.
       expect(stream.mock.calls.length).toBeLessThanOrEqual(4)
       return {
         toolCalls: [

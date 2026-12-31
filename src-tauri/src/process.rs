@@ -90,7 +90,6 @@ async fn pump(stream: Option<impl AsyncRead + Unpin>, emit: impl Fn(String)) {
     }
 }
 
-/// Runs `command` in `dir`, streaming output lines; its process tree is killed when it ends or times out.
 pub async fn run(
     dir: &Path,
     command: &str,

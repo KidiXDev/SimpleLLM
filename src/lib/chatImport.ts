@@ -135,7 +135,6 @@ function parseSillyTavern(lines: Json[], fileName: string): ImportedChat {
   }
 }
 
-/** Reads a SimpleLLM chat export (.json) or a SillyTavern chat (.jsonl). */
 export function parseChatFile(fileName: string, contents: string): ImportedChat {
   const trimmed = contents.trim()
   let whole: unknown

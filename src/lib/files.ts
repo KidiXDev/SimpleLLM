@@ -1,7 +1,6 @@
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { writeFile, writeTextFile } from '@tauri-apps/plugin-fs'
 
-/** Returns false when the user cancels the dialog. */
 export async function saveFile(
   defaultPath: string,
   contents: string | Uint8Array,
@@ -17,7 +16,6 @@ export async function saveFile(
   return true
 }
 
-/** Returns null when the user cancels the dialog. */
 export const pickFolder = () => open({ directory: true })
 
 export const pickFiles = (accept: string, multiple = false) =>
@@ -98,7 +96,6 @@ const loadImage = (src: string) =>
     img.src = src
   })
 
-/** PNG bytes for an avatar data URL, re-encoding other formats; a plain placeholder when there is none. */
 export async function avatarPng(avatar: string | null): Promise<Uint8Array> {
   if (avatar?.startsWith('data:image/png;base64,')) {
     return Uint8Array.from(atob(avatar.slice(avatar.indexOf(',') + 1)), (c) => c.charCodeAt(0))

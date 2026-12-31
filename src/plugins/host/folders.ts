@@ -9,7 +9,6 @@ const clean = (path: string) =>
     .replace(/^(\.\/)+/, '')
     .replace(/\/$/, '') || '.'
 
-/** The part of `path` below `base`, or null when it does not start with it. */
 function below(base: string, path: string): string | null {
   const [prefix, given] = [clean(base), clean(path)]
   if (given === prefix) return '.'
@@ -18,7 +17,6 @@ function below(base: string, path: string): string | null {
 
 export const folderName = (path: string) => clean(path).split('/').at(-1) || path
 
-/** Folders with a unique name each, so that a path can start with the name of its folder. */
 function named(paths: readonly string[]): WorkspaceFolder[] {
   const folders: WorkspaceFolder[] = []
   for (const path of paths) {
@@ -30,11 +28,6 @@ function named(paths: readonly string[]): WorkspaceFolder[] {
   return folders
 }
 
-/**
- * The folders of a run, the primary one first. With one folder, paths are relative to it. With
- * several, they start with a folder's name, such as `api/src/main.ts`, or are in the primary one.
- * The scratchpad is not one of the folders: only its absolute path leads there.
- */
 export function createWorkspace(paths: readonly string[], scratchpadPath?: string) {
   const folders = named(paths)
   const scratchpad: WorkspaceFolder | null = scratchpadPath
@@ -64,7 +57,6 @@ export function createWorkspace(paths: readonly string[], scratchpadPath?: strin
     throw new Error(`Start the path with a folder: ${names}`)
   }
 
-  /** The folders a glob applies to, with the pattern to use in each. */
   function match(pattern: string): { folder: WorkspaceFolder; pattern: string }[] {
     const byPrefix = [...(scratchpad ? [scratchpad] : []), ...(folders.length > 1 ? folders : [])]
     for (const folder of byPrefix) {
@@ -85,13 +77,11 @@ export function createWorkspace(paths: readonly string[], scratchpadPath?: strin
 
 export type Workspace = ReturnType<typeof createWorkspace>
 
-/** The folders with `path` as the primary one, which commands start in. */
 export const withPrimary = (folders: readonly string[], path: string) => [
   path,
   ...folders.filter((f) => f !== path),
 ]
 
-/** Adds a folder to a project's list, unless one of them already contains it or lies inside it. */
 export function withFolder(folders: readonly string[], path: string): string[] {
   const overlap = folders.find((f) => !isOutside(path, f) || !isOutside(f, path))
   if (overlap) throw new Error(`${path} overlaps ${overlap}`)

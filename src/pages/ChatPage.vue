@@ -117,7 +117,6 @@ async function show(id: string) {
   await nextTick()
 }
 
-/** The open chat. The start page has none, so its first change or message creates one. */
 async function openChat(): Promise<Conversation> {
   if (conversation.value) return conversation.value
   const { id } = chats.create()
@@ -184,7 +183,6 @@ async function togglePanel() {
   else panelOverChat.value = !panelOverChat.value
 }
 
-/** Commands for a chat that has messages. */
 const chatCommands = computed<SlashCommand[]>(() => {
   const c = conversation.value
   if (!c || !messages.value.length) return []

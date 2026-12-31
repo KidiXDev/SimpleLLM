@@ -24,9 +24,7 @@ export interface SlashCommand {
   detail: string
   text?: string
   run?: (input: string) => unknown
-  /** Takes the rest of the message as its input, as in `/rename Trip`. */
   input?: boolean
-  /** What the user chooses from, as in `/effort high`. */
   options?: { name: string; detail?: string; run: () => unknown }[]
 }
 
@@ -44,9 +42,7 @@ const props = withDefaults(
     canAttachImages?: boolean
     placeholder?: string
     private?: boolean
-    /** Entries of the `/` menu besides the user's prompts: they insert `text` or run. */
     commands?: SlashCommand[]
-    /** Lets the user mention files with `@`. */
     files?: MentionSource | null
   }>(),
   { canAttachImages: true, commands: () => [], files: null },
@@ -92,7 +88,6 @@ function onPaste(event: ClipboardEvent) {
   void addFiles(files)
 }
 
-/** Entries whose name contains the query: the same name first, then those that start with it. */
 function search<T extends { name: string }>(entries: readonly T[], query: string): T[] {
   const q = query.toLowerCase()
   const rank = ({ name }: T) => {
@@ -128,7 +123,6 @@ const typed = computed(() =>
   props.files && !dismissed.value ? openMention(text.value.slice(0, caret.value)) : null,
 )
 const paths = ref<string[]>([])
-/** Paths seen in search results, so that only mentions of real files are colored. */
 const known = ref(new Set<string>())
 watchDebounced(
   () => typed.value?.query,
@@ -249,7 +243,6 @@ function onMenuKey(event: KeyboardEvent): boolean {
   return true
 }
 
-/** Runs a command written before the message, as in `/plan add tests`, and returns the rest. */
 async function runLeading(value: string): Promise<string> {
   const [, name, rest = ''] = /^\/(\S+)(?:\s+([\s\S]+))?$/.exec(value) ?? []
   const command = props.commands.find((c) => c.text === undefined && c.name === name)

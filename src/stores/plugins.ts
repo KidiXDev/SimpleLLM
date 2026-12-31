@@ -85,7 +85,6 @@ const bundledSkills = (plugin: string): Skill[] =>
     return [createSkill(name, content, null, (file) => readBundled(`${folder}/${file}`))]
   })
 
-/** The plugins in the repository's plugins folder. They run exactly like local ones. */
 const bundledPlugins = (): HostPlugin[] =>
   Object.entries(BUNDLED)
     .filter(([path]) => path.endsWith('/manifest.json'))
@@ -119,7 +118,6 @@ async function readLocal(path: string): Promise<HostPlugin> {
 
 export const usePlugins = defineStore('plugins', () => {
   const plugins = ref<HostPlugin[]>(bundledPlugins().map((p) => markRaw(p)))
-  /** Folder of each local plugin, by plugin id. */
   const local = ref<Record<string, string>>({})
   const broken = ref<{ path: string; error: string }[]>([])
   const enabled = ref<Record<string, boolean>>({})
@@ -141,7 +139,6 @@ export const usePlugins = defineStore('plugins', () => {
   const byId = (id: string) => plugins.value.find((p) => p.manifest.id === id)
   const routing = { go: (_path: string): unknown => undefined }
 
-  /** The plugin that runs a mode, or one that would once it is turned on. */
   const modePlugin = (mode: string) =>
     byId(modes.value[mode]?.pluginId ?? '') ??
     plugins.value.find((p) => p.manifest.contributes.modes.some((m) => m.id === mode))
@@ -155,7 +152,6 @@ export const usePlugins = defineStore('plugins', () => {
     })),
   )
 
-  /** Permissions the manifest asks for that the user has not approved. */
   function missing(id: string): PluginPermission[] {
     const have = granted.value[id] ?? []
     return (byId(id)?.manifest.permissions ?? []).filter((p) => !have.includes(p))
@@ -296,7 +292,6 @@ export const usePlugins = defineStore('plugins', () => {
     )
   }
 
-  /** Turns a plugin on or off. Pass `approve` once the user has seen the permissions. */
   async function setEnabled(id: string, on: boolean, approve = false) {
     const plugin = byId(id)
     if (!plugin) return
@@ -328,7 +323,6 @@ export const usePlugins = defineStore('plugins', () => {
     return plugin.manifest
   }
 
-  /** Reads a local plugin's files again and restarts it if it was running. */
   async function reloadLocal(id: string) {
     const path = local.value[id]
     if (!path) return
@@ -370,13 +364,11 @@ export const usePlugins = defineStore('plugins', () => {
   const skillOn = (id: string, name: string) => config.value[id]?.[skillKey(name)] !== false
   const setSkill = (id: string, name: string, on: boolean) => saveSetting(id, skillKey(name), on)
 
-  /** The skills in the plugin's data folder, then those it brings itself. */
   async function pluginSkills(id: string): Promise<Skill[]> {
     const added = (await invoke<SkillFile[] | null>('plugin_skills', { id })) ?? []
     return uniqueSkills([...added.map(fromFile), ...(byId(id)?.skills ?? [])])
   }
 
-  /** Skills a chat in this mode can use when it works in the given folders. */
   async function skillsFor(mode: string, roots: readonly string[]): Promise<Skill[]> {
     const owner = modePlugin(mode)?.manifest.id ?? ''
     const running = plugins.value.map((p) => p.manifest.id).filter((id) => active.value[id])
@@ -386,7 +378,6 @@ export const usePlugins = defineStore('plugins', () => {
     return loadSkills(roots, setting(owner, 'homeSkills') !== false, contributed.flat())
   }
 
-  /** The mode's own setting for new chats. A plugin from outside the app always starts in Manual. */
   function defaultPermission(mode: string): Permission {
     const id = modePlugin(mode)?.manifest.id
     const chosen = id && !local.value[id] ? setting(id, 'permission') : undefined
@@ -399,7 +390,6 @@ export const usePlugins = defineStore('plugins', () => {
       .map(([key, { spec }]) => ({ key, id: spec.id, label: spec.label }))
   }
 
-  /** Creates a chat in 'chat' or a plugin's mode that is turned on. */
   function createChat(options: Parameters<ReturnType<typeof useChats>['create']>[0] = {}) {
     const { mode = 'chat' } = options
     if (mode !== 'chat' && !Object.hasOwn(modes.value, mode))
@@ -407,7 +397,6 @@ export const usePlugins = defineStore('plugins', () => {
     return useChats().create(options)
   }
 
-  /** Runs a command; menu commands get the chat and message they were opened on. */
   async function runCommand(
     key: string,
     target: { conversation?: Conversation; messageId?: string } = {},
@@ -431,7 +420,6 @@ export const usePlugins = defineStore('plugins', () => {
     })
   }
 
-  /** Resolves when the user answers the approval for `itemId`; rejects if the run is stopped. */
   function ask(itemId: string, signal: AbortSignal): Promise<Reply> {
     return new Promise((resolve, reject) => {
       const abort = () => {

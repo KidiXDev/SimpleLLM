@@ -21,10 +21,8 @@ import ParamsFields from './ParamsFields.vue'
 
 const props = defineProps<{
   options: ChatOptions
-  /** What applies to the values left unset. */
   inherited: Partial<ResolvedOptions>
   promptPlaceholder: string
-  /** Only agent chats are summarized. */
   autoCompact: boolean
 }>()
 const emit = defineEmits<{ update: [patch: Partial<ChatOptions>] }>()
@@ -57,7 +55,6 @@ function choice(key: Capability) {
 }
 
 const COMPACT_STEP = 100_000
-/** For a provider, whose models each have their own limit. */
 const USUAL_LIMIT = 1_000_000
 
 const compactDefault = computed(() => {

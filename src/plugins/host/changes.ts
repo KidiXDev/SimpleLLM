@@ -8,15 +8,12 @@ export interface FileChange extends LineCounts {
   path: string
 }
 
-/** A folder and the checkpoints to compare. Without them, its repository since the last commit. */
 interface DiffSource {
   root: string
-  /** Without `to`, the folder as it is now. */
   trees?: { id: string; from: string; to?: string }
 }
 
 export interface ChangedFile extends FileChange {
-  /** The path as the chat shows it, which starts with a folder when there are several. */
   name: string
   source: DiffSource
 }
@@ -26,7 +23,6 @@ export interface DiffLine {
   text: string
 }
 
-/** A line of a patch with its numbers in the old and the new file. */
 export interface PatchLine extends DiffLine {
   old?: number
   new?: number
@@ -35,12 +31,10 @@ export interface PatchLine extends DiffLine {
 const checkpointsOf = (messages: Message[]) =>
   messages.flatMap((m) => m.variants).flatMap((v) => v.run?.checkpoints ?? [])
 
-/** Where a chat without chosen folders has worked. */
 export const checkpointRoots = (messages: Message[]) => [
   ...new Set(checkpointsOf(messages).map((c) => c.root)),
 ]
 
-/** A folder since the chat first worked in it. */
 function sinceFirstRun(root: string, messages: Message[]): DiffSource | undefined {
   const checkpoints = checkpointsOf(messages).filter((c) => c.root === root)
   const id = checkpoints.at(-1)?.id
@@ -48,7 +42,6 @@ function sinceFirstRun(root: string, messages: Message[]): DiffSource | undefine
   return first && { root, trees: { id: first.id, from: first.tree } }
 }
 
-/** What one run changed. Runs saved before checkpoints were taken after a run have none. */
 export const runSources = (run: AgentRun | undefined): DiffSource[] =>
   (run?.checkpoints ?? []).flatMap(({ id, root, tree, after }) =>
     after ? [{ root, trees: { id, from: tree, to: after } }] : [],
@@ -75,8 +68,6 @@ export interface RepoBranch {
   branch: string
 }
 
-/** The branches of the folders, and what changed in them: since the last commit in a repository,
- *  since the chat's first run in any other folder. */
 export async function folderStatus(roots: string[], messages: Message[]) {
   const found = await Promise.all(
     roots.map(async (root) => ({
@@ -101,7 +92,6 @@ const MARKS: Record<string, PatchLine['change']> = {
 }
 const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)/
 
-/** The lines of a patch of one file, without its headers. */
 export function parsePatch(patch: string): PatchLine[] {
   const lines: PatchLine[] = []
   let next: { old: number; new: number } | undefined

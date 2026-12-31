@@ -16,7 +16,6 @@ export type RequestKind =
 
 export interface PermissionRequest {
   kind: RequestKind
-  /** "Always allow" key; requests without one must be approved every time. */
   rule?: string | null
   reason?: string
 }
@@ -49,15 +48,12 @@ const DENIED: Partial<Record<RequestKind, string>> = {
 
 const RANK: Record<Decision, number> = { allow: 0, ask: 1, deny: 2 }
 
-/** Plan mode does not offer file-writing tools; commands stay, limited to read-only ones. */
 export const offered = (permission: Permission, effect: Effect) =>
   permission !== 'plan' || effect !== 'write'
 
 export interface Verdict {
   decision: Decision
-  /** Why approval is needed, or why the call is denied. */
   reasons: string[]
-  /** Rules that "Always allow" would add, or null when it is not offered. */
   always: string[] | null
 }
 

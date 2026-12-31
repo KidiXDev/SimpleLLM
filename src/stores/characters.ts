@@ -47,7 +47,6 @@ export const useCharacters = defineStore('characters', () => {
     return character
   }
 
-  /** Returns the names of files that failed, with their errors. */
   async function importFiles(files: File[]): Promise<string[]> {
     const errors: string[] = []
     for (const file of files) {

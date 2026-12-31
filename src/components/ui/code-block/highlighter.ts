@@ -7,7 +7,6 @@ export interface HighlightedToken {
   htmlStyle?: Record<string, string>
 }
 
-// Add the languages you need. Each one loads the first time it is used.
 const languages = {
   bash: () => import('shiki/langs/shellscript.mjs'),
   css: () => import('shiki/langs/css.mjs'),
@@ -59,8 +58,6 @@ function getLanguage(language: string) {
   return aliases[name] ?? null
 }
 
-// Loads a language and returns a highlighter for it, or null for a language
-// that is not listed.
 export async function loadHighlighter(language: string) {
   const lang = getLanguage(language)
 
@@ -72,8 +69,6 @@ export async function loadHighlighter(language: string) {
     await shiki.loadLanguage(languages[lang])
 
   return {
-    // Returns the tokens of each line, and the grammar state after the last
-    // line. Pass that state back to continue where the code left off.
     highlight(code: string, state?: GrammarState) {
       const tokenize = (text: string) =>
         shiki.codeToTokens(text, {
@@ -103,7 +98,6 @@ export async function loadHighlighter(language: string) {
 
 export type Highlighter = NonNullable<Awaited<ReturnType<typeof loadHighlighter>>>
 
-// Returns the tokens of each line, or null for a language that is not listed.
 export async function highlightCode(code: string, language: string) {
   const highlighter = await loadHighlighter(language)
 

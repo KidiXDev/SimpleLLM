@@ -43,7 +43,6 @@ const focused = useWindowFocus()
 
 const runs = computed(() => props.messages.flatMap((m) => activeVariant(m).run ?? []))
 
-/** Changes whenever the agent may have changed a file. */
 const progress = computed(() => {
   const run = runs.value.at(-1)
   const finished = run?.items.filter((i) => i.type === 'tool' && i.result !== undefined).length

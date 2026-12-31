@@ -7,7 +7,6 @@ export interface Replaced {
 const squash = (line: string) => line.replace(/\s+/g, ' ').trim()
 const indentOf = (line: string) => /^[ \t]*/.exec(line)?.[0] ?? ''
 
-/** Re-indents `text` when the model's old_string was indented differently from the file. */
 function reindent(text: string, from: string, to: string): string {
   if (from === to) return text
   return text
@@ -16,10 +15,6 @@ function reindent(text: string, from: string, to: string): string {
     .join('\n')
 }
 
-/**
- * Replaces `oldString` in `content`. Tries an exact match first, then a line-by-line match
- * that ignores whitespace differences, which models get wrong most often.
- */
 export function replaceText(
   content: string,
   oldString: string,

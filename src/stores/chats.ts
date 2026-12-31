@@ -123,7 +123,6 @@ async function saveConversation(c: Conversation) {
 /** Chats restored from a backup have no row in agent_chats, so they fall back to this. */
 const DEFAULT_AGENT: AgentConfig = { mode: 'agent', root: '', permission: 'manual' }
 
-/** A run left mid-step by a closed app can only be continued. */
 function markInterrupted(m: Message) {
   for (const v of m.variants) {
     if (v.run?.status !== 'running') continue
@@ -137,10 +136,8 @@ function markInterrupted(m: Message) {
   }
 }
 
-/** Messages of plugin chats are in session files, of others in the database. */
 const sessionOwner = (mode: string) => usePlugins().modePlugin(mode)?.manifest.id ?? mode
 
-/** Database part of the search, case-insensitive for ASCII. */
 async function searchSaved(query: string): Promise<string[]> {
   const pattern = `%${query.replace(/[\\%_]/g, '\\$&')}%`
   const rows = await select<{ conversation_id: string }>(
@@ -151,7 +148,6 @@ async function searchSaved(query: string): Promise<string[]> {
   return rows.map((r) => r.conversation_id)
 }
 
-/** IDs of saved chats with a message containing `query`. */
 async function searchMessages(query: string): Promise<Set<string>> {
   return new Set([...(await searchSaved(query)), ...(await searchSessions(query))])
 }
@@ -168,9 +164,7 @@ export const useChats = defineStore('chats', () => {
   const persisted = new Set<string>()
   const sessions = createSessions()
 
-  /** A new chat has an empty list of messages. Saved ones stay, also when emptied by the user. */
   const started = (c: Conversation) => messages.value[c.id]?.length !== 0 || persisted.has(c.id)
-  /** The chats to list, latest first. */
   const sorted = computed(() =>
     conversations.value.filter(started).toSorted((a, b) => b.updatedAt - a.updatedAt),
   )
@@ -265,7 +259,6 @@ export const useChats = defineStore('chats', () => {
     )
   }
 
-  /** New chats are written to disk only once they get their first message. */
   async function ensurePersisted(c: Conversation) {
     if (c.private || persisted.has(c.id)) return
     await saveConversation(c)
@@ -281,7 +274,6 @@ export const useChats = defineStore('chats', () => {
 
   function create(
     options: {
-      /** 'chat' or the id of a plugin's mode. */
       mode?: string
       characterId?: string
       private?: boolean
@@ -377,14 +369,12 @@ export const useChats = defineStore('chats', () => {
     })
   }
 
-  /** Adds a folder to the chat's project, or makes it the folder of a chat without one. */
   async function addFolder(c: Conversation, path: string) {
     const project = projects.byId(c.projectId)
     if (project) await projects.setFolders(project, withFolder(projects.foldersOf(c), path))
     else if (c.agent) await update(c, { agent: { ...c.agent, root: path } })
   }
 
-  /** Creates a project from the chat's folder and moves the chat into it. */
   async function makeProject(c: Conversation) {
     const folders = projects.foldersOf(c)
     const name = folderName(folders[0] ?? c.title)
@@ -496,7 +486,6 @@ export const useChats = defineStore('chats', () => {
     }
   }
 
-  /** Summarizes an agent chat, so the model's next reply starts from the summary. */
   async function compact(c: Conversation) {
     if (isRunning(c.id)) throw new Error('This chat is still replying')
     const controller = markRaw(new AbortController())

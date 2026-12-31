@@ -6,11 +6,8 @@ type Shell = 'sh' | 'cmd' | 'powershell'
 
 export interface Segment {
   words: string[]
-  /** Fed by a pipe from the previous segment. */
   piped: boolean
-  /** Writes through a redirect, such as `> file`. */
   writes: boolean
-  /** Contains $(...), backticks or <(...), so the real command is unknown. */
   substitution: boolean
   redirectTargets: string[]
 }
@@ -179,7 +176,6 @@ const PREFIXES = new Set([
 
 const isPrefix = (word: string) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(word) || PREFIXES.has(word)
 
-/** The words after leading VAR=value assignments and words that only start another command. */
 const commandWords = (seg: Segment) => {
   const start = seg.words.findIndex((w) => !isPrefix(w))
   return start === -1 ? [] : seg.words.slice(start)
@@ -187,7 +183,6 @@ const commandWords = (seg: Segment) => {
 
 const WINDOWS_SHELL_PATH = /^.*[\\/](?=(cmd|powershell|pwsh)$)/
 
-/** Windows shells ignore case and cmd.exe marks flags with a slash; both become the form used for sh. */
 function fromWindows(seg: Segment, shell: Shell): Segment {
   const loop = shell === 'powershell' && /^in$/i.test(seg.words[1] ?? '')
   const words = loop ? seg.words.slice(2) : seg.words
@@ -342,7 +337,6 @@ function powerShellScript(args: string[]): InlineScript | null {
   return script(args.length)
 }
 
-/** The script that a shell gets as text, or null when the command does not start one that way. */
 function inlineScript(cmd: string, args: string[]): InlineScript | null {
   if (isPowerShell(cmd)) return powerShellScript(args)
   if (cmd === 'cmd') {
@@ -354,14 +348,12 @@ function inlineScript(cmd: string, args: string[]): InlineScript | null {
   return flag === -1 ? null : { shell: 'sh', text: args[flag + 1] ?? null }
 }
 
-/** Whether deleting `target` would take a whole project folder or more. */
 const isBroad = (target: string, cwd: string, roots: readonly string[]) =>
   BROAD_TARGETS.has(target) ||
   roots.some((root) => contains(target.replace(/[\\/]\*(\.\*)?$/, ''), root, cwd))
 
 const POWERSHELL_DELETE = new Set(['del', 'erase', 'rd', 'remove-item', 'ri', 'rm', 'rmdir'])
 const POWERSHELL_EACH = new Set(['%', 'foreach', 'foreach-object'])
-/** Verbs of cmdlets that change the system or run other code, apart from the harmless ones below. */
 const POWERSHELL_CHANGE =
   /^(add|clear|disable|dismount|enable|format|grant|initialize|install|invoke|mount|new|register|remove|repair|reset|resize|restart|restore|revoke|set|start|stop|suspend|uninstall|unregister|update)-/
 const POWERSHELL_HARMLESS = new Set([
@@ -389,7 +381,6 @@ const POWERSHELL_HARMLESS = new Set([
   'set-variable',
   'start-sleep',
 ])
-/** Aliases of cmdlets that change the system or run other code. */
 const POWERSHELL_RISKY = new Set([
   'icm',
   'iex',
@@ -409,7 +400,6 @@ const POWERSHELL_RISKY = new Set([
 const DOTNET_CALL = /(\[[\w.[\]]+\]|\$\w+)::(\w+)/
 const DOTNET_HARMLESS =
   /^\[(system\.)?(char|console|convert|datetime|datetimeoffset|double|enum|environment|guid|int|io\.path|long|math|net\.servicepointmanager|regex|string|text\.encoding|timespan|version)\]$/i
-/** A command whose name is only known when it runs, such as `& $name`. */
 const POWERSHELL_DYNAMIC = /(^|[\s;|({])[&.]\s*["']?[$(]/
 
 function callsRiskyMethod(word: string): boolean {
@@ -505,7 +495,6 @@ const POWERSHELL_FILE_COMMANDS = new Set([
   'sl',
   'tee-object',
 ])
-/** A path that is not in the file system, such as `HKCU:\\Software`. */
 const POWERSHELL_PROVIDER = /^(\w+::|\w{2,}:\\)/
 
 function normalize(parts: string[]): string[] {
@@ -520,7 +509,6 @@ function normalize(parts: string[]): string[] {
 const SEPARATOR = /[\\/]+/
 const isAbsolute = (path: string) => /^([\\/]|[A-Za-z]:)/.test(path)
 
-/** Lexically checks whether `path` is `folder` or lies in it. Relative paths start at `cwd`. */
 function contains(folder: string, path: string, cwd: string): boolean {
   const resolved = (p: string) =>
     normalize((isAbsolute(p) ? p : `${cwd}/${p}`).split(SEPARATOR)).map((part) =>
@@ -530,7 +518,6 @@ function contains(folder: string, path: string, cwd: string): boolean {
   return resolved(folder).every((part, i) => part === parts[i])
 }
 
-/** Whether `path`, relative to `cwd`, is in none of the `roots`; ~ and variables like $HOME always count. */
 export function isOutside(path: string, cwd: string, roots: readonly string[] = [cwd]): boolean {
   if (HARMLESS_TARGETS.has(path)) return false
   if (/^(~|\$HOME|\$\{HOME\}|\$env:|%\w+%)/i.test(path)) return true
@@ -556,7 +543,6 @@ function outsidePowerShellPaths(seg: Segment, cwd: string, roots: readonly strin
 
 const THREE_WORD = new Set(['npm run', 'pnpm run', 'yarn run', 'bun run', 'docker compose'])
 
-/** The "Always allow" key for a segment, or null when a rule could hide something else. */
 function rulePrefix(seg: Segment): string | null {
   if (seg.writes || seg.substitution) return null
   const words = commandWords(seg)
@@ -567,11 +553,9 @@ function rulePrefix(seg: Segment): string | null {
 }
 
 export interface CommandAnalysis {
-  /** Every part is a known read-only command. */
   safe: boolean
   risky: boolean
   outside: string[]
-  /** Rule keys for the parts that are not read-only; null entries cannot be always-allowed. */
   rules: (string | null)[]
 }
 
@@ -589,7 +573,6 @@ const segmentsOf = (command: string, shell: Shell) => {
   return shell === 'sh' ? segments : segments.map((s) => fromWindows(s, shell))
 }
 
-/** Judges the script that a segment gives to another shell. */
 function inspectInline(seg: Segment, cwd: string, roots: readonly string[]): Findings[] {
   const [cmd = '', ...args] = commandWords(seg)
   const script = inlineScript(cmd, args)
@@ -627,7 +610,6 @@ function inspectPowerShell(script: string, cwd: string, roots: readonly string[]
   )
 }
 
-/** Judges a command that runs in `cwd` and may use every folder in `roots`. */
 export function analyzeCommand(
   command: string,
   cwd: string,

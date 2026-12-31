@@ -1,5 +1,3 @@
-//! Changed files and their patches: of a repository since its last commit, or of a folder between
-//! two checkpoints of a chat.
 use std::{
     fs,
     io::ErrorKind,
@@ -31,7 +29,6 @@ const DIFF: [&str; 11] = [
 const COUNTS: [&str; 2] = ["--numstat", "-z"];
 const EVERYTHING: &str = ".";
 
-/// A binary file has no line counts.
 #[derive(Serialize, Debug, PartialEq)]
 pub struct FileChange {
     pub path: String,
@@ -39,7 +36,6 @@ pub struct FileChange {
     removed: Option<u32>,
 }
 
-/// Checkpoints of a chat to compare. Without `to`, the folder as it is now.
 #[derive(Deserialize)]
 pub struct Trees {
     id: String,
@@ -92,7 +88,6 @@ async fn git(root: &Path, index: Option<&IndexCopy>, args: &[&str]) -> Result<St
     snapshot::run_git(cmd, root).await
 }
 
-/// Compares `path` in the working tree, new files included, with the last commit.
 async fn since_commit(
     cache: &Path,
     root: &Path,
@@ -186,8 +181,6 @@ pub async fn diff_patch(
     diff(&app, &root, trees.as_ref(), &[], &path).await
 }
 
-/// The branch of the repository a folder is in, the short commit when it has none checked out, or
-/// nothing outside a repository.
 #[tauri::command]
 pub async fn git_branch(root: String) -> Option<String> {
     let root = Path::new(&root);

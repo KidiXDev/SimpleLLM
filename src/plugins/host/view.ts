@@ -56,7 +56,6 @@ export function viewDocument(html: string, theme: Theme): string {
   return `<!doctype html><html><head><meta charset="utf-8"><style>${STYLE}</style><script>${script}</script></head><body>\n${html}\n</body></html>`
 }
 
-/** Returns the plugin message a frame sent, or undefined for anything else. */
 export function readMessage(data: unknown): unknown {
   if (typeof data !== 'object' || data === null || !('simplellm' in data)) return undefined
   const json = JSON.stringify(data.simplellm) as string | undefined

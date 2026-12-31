@@ -5,7 +5,6 @@ import type { Spawn } from './worker'
 
 const ignore = () => {}
 
-/** Runs the worker source in a separate V8 context whose global stands in for a worker's `self`. */
 export const vmSpawn: Spawn = (source) => {
   let onMessage: (data: unknown) => void = ignore
   const context = vm.createContext({ AbortController, queueMicrotask, console, navigator })

@@ -4,7 +4,6 @@ import { ref } from 'vue'
 import { newId } from '@/lib/types'
 import type { ReviewComment } from '@/plugins/host/review'
 
-/** Comments on diffs that were not sent yet, by chat. They are kept until the app closes. */
 export const useReviews = defineStore('reviews', () => {
   const comments = ref<Record<string, ReviewComment[]>>({})
 

@@ -29,7 +29,6 @@ interface Backup {
 
 const isObject = (v: unknown): v is Row => typeof v === 'object' && v !== null && !Array.isArray(v)
 
-/** Plugin chats and storage are in files, and are backed up in the form of database rows. */
 async function sessionRows(chats: Row[]): Promise<Row[]> {
   const sessions = createSessions()
   const known = new Set(chats.map((c) => c['id']))
@@ -70,7 +69,6 @@ function upsertSql(table: string, key: string, columns: string[]): string {
   return `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${values}) ON CONFLICT(${key}) ${onConflict}`
 }
 
-/** Merges a backup into the database: rows are added or overwritten by ID, nothing is deleted. */
 export async function restoreBackup(bytes: Uint8Array): Promise<void> {
   const entry = unzipSync(bytes)[BACKUP_FILE]
   if (!entry) throw new Error('Not a SimpleLLM backup')

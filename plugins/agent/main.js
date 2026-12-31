@@ -158,7 +158,6 @@ async function environment(run, settings) {
 }
 
 /**
- * Splits calls into batches: runs of read-only calls go in parallel, the rest one by one.
  * @param {ToolCall[]} calls
  * @param {(name: string) => boolean} readOnly
  */

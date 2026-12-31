@@ -110,7 +110,6 @@ export const useSettings = defineStore('settings', () => {
     return models[0] ?? null
   })
 
-  /** Each value is the chat's own, else its provider's, else the model's, else the app's. */
   function chatOptions(
     chat: Pick<Conversation, 'mode' | 'providerId'> &
       Partial<Pick<Conversation, 'model'> & ChatOptions>,

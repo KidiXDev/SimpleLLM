@@ -146,7 +146,6 @@ async function request(ep: Endpoint, path: string, init: RequestInit): Promise<R
   )
 }
 
-/** The names OpenRouter, Groq, Mistral and vLLM use. */
 const CONTEXT_FIELDS = ['context_length', 'context_window', 'max_context_length', 'max_model_len']
 
 export async function listModels(

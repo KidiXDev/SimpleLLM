@@ -60,7 +60,6 @@ export function parseCardFile(name: string, bytes: Uint8Array): ImportedCard {
   throw new Error(`Unsupported file: ${name}`)
 }
 
-/** Embeds the card as V2 (`chara`) and V3 (`ccv3`) so older and newer frontends can read it. */
 export function cardToPng(card: CardV3, png: Uint8Array): Uint8Array {
   return writeTextChunks(png, {
     chara: utf8ToBase64(JSON.stringify(toV2(card))),

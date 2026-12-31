@@ -10,7 +10,6 @@ function matches(entry: LoreEntry, keys: string[] | undefined, text: string): bo
   return keys.some((k) => k && haystack.includes(entry.case_sensitive ? k : k.toLowerCase()))
 }
 
-/** Lorebook entries triggered by the most recent messages, in insertion order, within the budget. */
 export function activeEntries(book: CharacterBook | undefined, recent: string[]): string[] {
   if (!book) return []
   const depth = book.scan_depth ?? DEFAULT_SCAN_DEPTH

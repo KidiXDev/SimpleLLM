@@ -29,7 +29,6 @@ function parseVersion(v: string): Version | null {
 
 const compare = (a: Version, b: Version) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]
 
-/** Supports `*`, `1.2.3`, `>=1.2.3`, `~1.2.3` and `^1.2.3`, as npm reads them. */
 export function satisfies(version: string, range: string): boolean {
   const v = parseVersion(version)
   const r = range.trim()
@@ -78,7 +77,6 @@ function parseMode(raw: Record<string, unknown>): ModeInfo {
 
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 
-/** The value a setting has for the plugin: the saved one if it is still valid, or the default. */
 export function settingValue(spec: SettingSpec, value: unknown): SettingValue {
   if (spec.type === 'number') {
     return isNumber(value) ? Math.min(Math.max(value, spec.min), spec.max) : spec.default
@@ -111,7 +109,6 @@ function parseSetting(raw: Record<string, unknown>): SettingSpec {
   throw new Error(`Setting ${key} has an invalid type, default or range`)
 }
 
-/** Validates a plugin's manifest.json. */
 export function parseManifest(json: string): PluginManifest {
   let raw: unknown
   try {

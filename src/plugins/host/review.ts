@@ -3,7 +3,6 @@ import { mention } from './references'
 
 type Side = 'additions' | 'deletions'
 
-/** Lines picked in a diff, in the direction they were dragged. */
 export interface LineRange {
   start: number
   side?: Side
@@ -13,16 +12,12 @@ export interface LineRange {
 
 export interface ReviewComment {
   id: string
-  /** The message whose changes it is on, or empty for all changes. */
   scope: string
   file: string
-  /** The line it is shown under. */
   side: Side
   line: number
-  /** The lines it is about, in words. */
   place: string
   quote: string[]
-  /** Empty until it is saved. */
   text: string
 }
 
@@ -37,7 +32,6 @@ function describe(rows: PatchLine[]): string {
   return current.length ? place : `removed ${place}`
 }
 
-/** Where a comment on these lines goes and what it quotes, or null when they are not in the patch. */
 export function commentTarget(lines: PatchLine[], range: LineRange) {
   const { start, side = 'additions', end, endSide = side } = range
   const find = (line: number, on: Side) =>
@@ -54,7 +48,6 @@ export function commentTarget(lines: PatchLine[], range: LineRange) {
   return { side: last.side, line: last.line, place: describe(rows), quote }
 }
 
-/** Mentions each file, so the agent reads it with the message. */
 export const reviewMessage = (comments: ReviewComment[]) =>
   [
     'Address these comments on the changes:',

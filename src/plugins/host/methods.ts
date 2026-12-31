@@ -5,7 +5,6 @@ import type { Skill } from './skills'
 export type Contributions = Pick<PluginContext, 'modes' | 'tools' | 'commands' | 'views'>
 type Api = Omit<PluginContext, keyof Contributions>
 
-/** Every `area.name` in the SDK's PluginContext. */
 export type ApiMethod = {
   [Area in keyof Api]: `${Area}.${keyof Api[Area] & string}`
 }[keyof Api]
@@ -17,7 +16,6 @@ export type ApiFunction<M extends ApiMethod> =
       : never
     : never
 
-/** The permission each method needs. The SDK types keep this list complete. */
 export const API_PERMISSIONS: Record<ApiMethod, PluginPermission | null> = {
   'chats.list': 'chats:read',
   'chats.get': 'chats:read',

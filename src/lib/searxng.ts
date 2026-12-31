@@ -15,7 +15,6 @@ interface SearxngResult {
   content?: string
 }
 
-/** The text of a page, or null when it cannot be read, so its snippet is still used. */
 async function readPage(url: string, signal: AbortSignal): Promise<string | null> {
   try {
     const { response, body } = await fetchText(url, {

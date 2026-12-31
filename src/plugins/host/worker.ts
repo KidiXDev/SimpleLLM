@@ -231,13 +231,11 @@ interface Call {
 interface Pending {
   kind: Kind
   handlers: Handlers
-  /** Requests from the plugin that the app is still working on for this call. */
   requests: Set<Promise<unknown>>
   resolve(value: string): void
   reject(error: Error): void
 }
 
-/** A plugin whose code runs in a Web Worker and reaches the app only through messages. */
 export function workerPlugin(
   manifest: PluginManifest,
   code: string,

@@ -82,7 +82,6 @@ const segments = computed(() => {
 })
 
 const compacting = computed(() => props.last && chats.compacting.has(props.conversation.id))
-/** The summary covers the whole run, so its mark goes below the answer. */
 const compacted = computed(
   () => !!props.run.summary && !segments.value.some((s) => s.kind === 'summary'),
 )
@@ -92,7 +91,6 @@ const failed = (item: ToolItem) => item.status === 'error' || item.status === 'd
 const lineStatus = (item: ToolItem) =>
   item.status === 'running' ? 'running' : failed(item) ? 'error' : undefined
 
-/** The text after the last step is the answer; it stays visible when the steps are collapsed. */
 const answer = computed(() => {
   const last = segments.value.at(-1)
   return last?.kind === 'text' ? last.item : undefined

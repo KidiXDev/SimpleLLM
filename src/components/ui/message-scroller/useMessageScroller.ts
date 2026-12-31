@@ -10,10 +10,6 @@ import {
   watch,
 } from 'vue'
 
-// -----------------------------------------------------------------------------
-// Public types
-// -----------------------------------------------------------------------------
-
 export type MessageScrollerDefaultScrollPosition = 'start' | 'end' | 'last-anchor'
 export type MessageScrollerButtonDirection = 'start' | 'end'
 export type MessageScrollerScrollAlign = 'start' | 'center' | 'end' | 'nearest'
@@ -41,10 +37,6 @@ export interface MessageScrollerProviderProps {
   scrollPreviousItemPeek?: number
   scrollMargin?: number
 }
-
-// -----------------------------------------------------------------------------
-// Constants
-// -----------------------------------------------------------------------------
 
 const DEFAULT_SCROLL_EDGE_THRESHOLD = 8
 const DEFAULT_SCROLL_PREVIOUS_ITEM_PEEK = 64
@@ -86,10 +78,6 @@ function visibilityEqual(a: MessageScrollerVisibilityState, b: MessageScrollerVi
   }
   return a.visibleMessageIds.every((id, index) => id === b.visibleMessageIds[index])
 }
-
-// -----------------------------------------------------------------------------
-// DOM measurement helpers
-// -----------------------------------------------------------------------------
 
 function parseNumber(value: string | null | undefined): number {
   if (!value) return 0
@@ -322,10 +310,6 @@ function findFirstVisibleMessage({
   return null
 }
 
-// -----------------------------------------------------------------------------
-// Engine
-// -----------------------------------------------------------------------------
-
 export interface MessageScrollerContext {
   autoscrolling: Readonly<ShallowRef<boolean>>
   scrollable: Readonly<ShallowRef<MessageScrollerScrollable>>
@@ -397,8 +381,6 @@ function createEngine(props: MessageScrollerProviderProps) {
     return attr || undefined
   })
 
-  // --- scroll-state commit / visibility scheduling ---------------------------
-
   function updateModeFromScroll(next: MessageScrollerScrollable) {
     const scrollTop = viewport?.scrollTop ?? 0
     const scrolledUp = scrollTop < lastScrollTop - SCROLL_EPSILON
@@ -450,8 +432,6 @@ function createEngine(props: MessageScrollerProviderProps) {
       })
     }
   }
-
-  // --- imperative scroll primitives ------------------------------------------
 
   function setAutoscrolling(active: boolean) {
     if (autoscrollingTimeout !== null) {
@@ -587,8 +567,6 @@ function createEngine(props: MessageScrollerProviderProps) {
     return true
   }
 
-  // --- prepend preservation --------------------------------------------------
-
   function applyPrependRestore(): boolean {
     if (!prependRestore || !viewport || !prependRestore.element.isConnected) return false
     const delta = getRelativeTop(prependRestore.element, viewport) - prependRestore.viewportTop
@@ -618,8 +596,6 @@ function createEngine(props: MessageScrollerProviderProps) {
     }
   }
 
-  // --- default scroll position -----------------------------------------------
-
   function applyDefaultScrollPosition(): boolean {
     if (defaultScrollPositionApplied || itemCount === 0) return false
     const position = defaultScrollPosition()
@@ -647,8 +623,6 @@ function createEngine(props: MessageScrollerProviderProps) {
     }
     return false
   }
-
-  // --- content / resize handling ---------------------------------------------
 
   function applyContentChange(
     children: HTMLElement[],
@@ -737,8 +711,6 @@ function createEngine(props: MessageScrollerProviderProps) {
     scheduleVisibilitySync()
   }
 
-  // --- visibility observation ------------------------------------------------
-
   function observeVisibility() {
     if (!viewport || visibilityConsumers === 0) return
     if (typeof IntersectionObserver === 'undefined') {
@@ -805,8 +777,6 @@ function createEngine(props: MessageScrollerProviderProps) {
       scheduleVisibilitySync()
     }
   }
-
-  // --- user intent + element setters -----------------------------------------
 
   function userScrollIntent() {
     if (mode === 'following-bottom' || mode === 'anchored-to-message' || mode === 'settling-jump') {
@@ -899,10 +869,6 @@ function createEngine(props: MessageScrollerProviderProps) {
   }
 }
 
-// -----------------------------------------------------------------------------
-// Provider wiring (provide/inject)
-// -----------------------------------------------------------------------------
-
 export function provideMessageScroller(props: MessageScrollerProviderProps) {
   const engine = createEngine(props)
   provide(CONTEXT_KEY, engine.context)
@@ -937,10 +903,6 @@ export function useMessageScrollerRegister(): RegisterMessage {
   if (!register) throw new Error('MessageScrollerItem must be used within a MessageScroller.')
   return register
 }
-
-// -----------------------------------------------------------------------------
-// Public composables
-// -----------------------------------------------------------------------------
 
 export function useMessageScroller() {
   const { scrollToEnd, scrollToMessage, scrollToStart } = useMessageScrollerContext()
