@@ -393,6 +393,57 @@ describe('agent runs', () => {
     expect(lastRun(chats, c.id)?.content).toBe('All done')
   })
 
+  it('compacts a chat on request, and the next run starts from the summary', async () => {
+    script([{ calls: [{ name: 'read_file', args: { path: 'src/a.ts' } }] }, { text: 'It is one' }])
+    const { chats, c } = await agentChat('auto')
+    await expect(chats.compact(c)).rejects.toThrow('Nothing to compact')
+    await chats.send(c, 'look around')
+    vi.mocked(completeChat).mockResolvedValueOnce('Read src/a.ts.')
+    await chats.compact(c)
+    expect(chats.isRunning(c.id)).toBe(false)
+    expect(lastRun(chats, c.id)?.run).toMatchObject({ summary: 'Read src/a.ts.', summaryTurn: 1 })
+    await expect(chats.compact(c)).rejects.toThrow('Nothing to compact')
+
+    script([{ text: 'Continuing' }])
+    await chats.send(c, 'go on')
+    expect(bodies[0]?.messages.slice(1)).toEqual([
+      { role: 'user', content: 'look around' },
+      { role: 'assistant', content: `${SUMMARY_PREFIX}Read src/a.ts.` },
+      { role: 'user', content: 'go on' },
+    ])
+  })
+
+  it('leaves the chat as it was when compacting is stopped or fails', async () => {
+    script([{ text: 'Hi' }])
+    const { chats, c } = await agentChat('auto')
+    await chats.send(c, 'hello')
+    vi.mocked(completeChat).mockRejectedValueOnce(new Error('Offline'))
+    await expect(chats.compact(c)).rejects.toThrow('Offline')
+    vi.mocked(completeChat).mockImplementationOnce(async () => {
+      chats.stop(c.id)
+      throw new Error('Aborted')
+    })
+    await chats.compact(c)
+    expect(lastRun(chats, c.id)?.run?.summary).toBeUndefined()
+    expect(chats.isRunning(c.id)).toBe(false)
+    expect(chats.compacting.size).toBe(0)
+  })
+
+  it('compacts a full chat before the next run starts', async () => {
+    script([{ text: 'Hi', prompt: 30_000 }])
+    const { chats, c } = await agentChat('auto')
+    await chats.send(c, 'hello')
+    vi.mocked(completeChat).mockResolvedValueOnce('Greeted the user.')
+    script([{ text: 'Continuing' }])
+    await chats.send(c, 'go on')
+    const first = chats.messages[c.id]?.[1]
+    expect(first && activeVariant(first).run?.summary).toBe('Greeted the user.')
+    expect(bodies[0]?.messages).toContainEqual({
+      role: 'assistant',
+      content: `${SUMMARY_PREFIX}Greeted the user.`,
+    })
+  })
+
   it('stops a run that is waiting for approval', async () => {
     script([{ calls: [{ name: 'write_file', args: { path: 'a', content: '' } }] }])
     const { chats, plugins, c } = await agentChat('manual')

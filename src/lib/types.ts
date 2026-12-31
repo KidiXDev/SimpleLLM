@@ -109,7 +109,7 @@ export interface AgentRun {
   items: RunItem[]
   todos?: Todo[]
   plan?: string
-  /** Replaces turns up to `summaryTurn` in the model's context once the run gets too long. */
+  /** Replaces turns up to `summaryTurn`, and the chat before the run, in the model's context. */
   summary?: string
   summaryTurn?: number
   startedAt?: number

@@ -147,6 +147,24 @@ export function estimateTokens(messages: ApiMessage[]): number {
   return tokens + Math.ceil(chars / CHARS_PER_TOKEN)
 }
 
+const AUTO_COMPACT_TOKENS = 400_000
+const AUTO_COMPACT_SHARE = 0.9
+
+/** How many tokens an agent uses of a context limit before its chat is summarized. */
+export const contextWindow = (limit: number) => Math.min(limit, AUTO_COMPACT_TOKENS)
+
+/** `budget` is what the limit leaves for the prompt. */
+export const compactAt = (limit: number, budget: number) =>
+  Math.min(AUTO_COMPACT_TOKENS, limit * AUTO_COMPACT_SHARE, budget)
+
+/** Drops what a run's summary covers, but keeps the message the run answers. */
+function sinceSummary(history: Message[], pending: Variant | undefined): Message[] {
+  const run = pending?.run?.summary
+    ? history.length
+    : history.findLastIndex((m) => activeVariant(m).run?.summary)
+  return history.slice(Math.max(0, run - 1))
+}
+
 const expandMessage = (m: Message): ApiMessage[] =>
   m.role === 'user' ? [{ role: 'user', content: userContent(m) }] : expandVariant(activeVariant(m))
 
@@ -174,7 +192,7 @@ export function buildMessages(
   if (pending) tail.push(...expandVariant(pending))
   let used = estimateTokens(head) + estimateTokens(tail)
   const kept: ApiMessage[][] = []
-  for (const m of history.toReversed()) {
+  for (const m of sinceSummary(history, pending).toReversed()) {
     const chunk = expandMessage(m)
     used += estimateTokens(chunk)
     if (used > budget && kept.length) break

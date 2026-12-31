@@ -134,6 +134,7 @@ async function setWorkspace(id: unknown) {
 const character = computed(() => characters.byId(conversation.value?.characterId ?? null))
 const avatar = useCharacterAvatar(() => character.value?.id)
 const running = computed(() => (props.id ? chats.isRunning(props.id) : false))
+const replying = computed(() => running.value && !chats.compacting.has(props.id ?? ''))
 const noProvider = computed(() => settings.providers.length === 0)
 const greeting = computed(() => {
   if (noProvider.value) return ''
@@ -189,6 +190,9 @@ const chatCommands = computed<SlashCommand[]>(() => {
   if (!c || !messages.value.length) return []
   return [
     { name: 'copy', detail: 'Copy the last reply', run: copyReply },
+    ...(isAgent.value
+      ? [{ name: 'compact', detail: 'Summarize the chat so far', run: () => chats.compact(c) }]
+      : []),
     {
       name: 'rename',
       detail: 'Rename the chat',
@@ -429,7 +433,7 @@ const pickerModel = computed(() => {
                       :conversation="conversation"
                       :message="m"
                       :last="i === messages.length - 1"
-                      :streaming="running && i === messages.length - 1"
+                      :streaming="replying && i === messages.length - 1"
                       :name="character?.card.data.name"
                       :avatar="conversation.mode === 'roleplay' ? avatar : undefined"
                       @diff="diff = { messageId: m.id, ...($event ? { file: $event } : {}) }"

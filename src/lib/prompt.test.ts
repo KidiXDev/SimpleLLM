@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import { normalizeCard } from './cards/card'
-import { buildMessages, fitToolResults, greetings } from './prompt'
+import { buildMessages, compactAt, contextWindow, fitToolResults, greetings } from './prompt'
 import { unsetOptions, type Conversation, type Message } from './types'
 
 const conversation = (patch: Partial<Conversation> = {}): Conversation => ({
@@ -30,6 +30,15 @@ const msg = (role: Message['role'], content: string, extra: Partial<Message> = {
   variants: [{ content }],
   active: 0,
   ...extra,
+})
+
+describe('compactAt', () => {
+  it('is 400k for large models, else 90% of the limit', () => {
+    expect(compactAt(1_000_000, 990_000)).toBe(400_000)
+    expect(compactAt(200_000, 190_000)).toBe(180_000)
+    expect(compactAt(32_000, 20_000)).toBe(20_000)
+    expect([1_000_000, 200_000].map(contextWindow)).toEqual([400_000, 200_000])
+  })
 })
 
 describe('buildMessages', () => {

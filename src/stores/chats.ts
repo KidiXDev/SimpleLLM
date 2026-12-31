@@ -5,7 +5,7 @@ import type { ImportedChat } from '@/lib/chatImport'
 import { execute, select } from '@/lib/db'
 import { errorText } from '@/lib/notify'
 import { completeChat, streamChat, type ToolDef } from '@/lib/openai'
-import { buildMessages, greetings, type PromptContext } from '@/lib/prompt'
+import { buildMessages, compactAt, greetings, type PromptContext } from '@/lib/prompt'
 import { cleanTitle, titlePrompt } from '@/lib/title'
 import { runTool, webSearchTool } from '@/lib/tools'
 import {
@@ -22,7 +22,7 @@ import {
 import { addUsage } from '@/lib/usage'
 import { createSessions, searchSessions } from '@/plugins/host/data'
 import { folderName, withFolder } from '@/plugins/host/folders'
-import { deleteSnapshots, revertRun, runMode } from '@/plugins/host/runs'
+import { compactHistory, deleteSnapshots, revertRun, runMode } from '@/plugins/host/runs'
 import { deleteTemp } from '@/plugins/host/temp'
 
 import { useCharacters } from './characters'
@@ -162,6 +162,7 @@ export const useChats = defineStore('chats', () => {
   const conversations = ref<Conversation[]>([])
   const messages = ref<Record<string, Message[]>>({})
   const running = ref<Record<string, AbortController>>({})
+  const compacting = ref(new Set<string>())
   const persisted = new Set<string>()
   const sessions = createSessions()
 
@@ -404,6 +405,18 @@ export const useChats = defineStore('chats', () => {
     }
   }
 
+  async function requestOptions(c: Conversation) {
+    if (!c.model) throw new Error('No model selected')
+    const options = settings.chatOptions(c)
+    return {
+      model: c.model,
+      options,
+      endpoint: await settings.endpoint(c.providerId),
+      context: promptContext(c),
+      budget: options.contextTokens - (options.params.max_tokens ?? DEFAULT_REPLY_TOKENS),
+    }
+  }
+
   async function generate(c: Conversation, message: Message, mode: 'new' | 'continue') {
     const list = messages.value[c.id] ?? []
     const history = list.slice(0, list.indexOf(message))
@@ -416,21 +429,18 @@ export const useChats = defineStore('chats', () => {
     const controller = markRaw(new AbortController())
     running.value[c.id] = controller
     try {
-      if (!c.model) throw new Error('No model selected')
-      const ep = await settings.endpoint(c.providerId)
-      const ctx = promptContext(c)
-      const options = settings.chatOptions(c)
-      const budget = options.contextTokens - (options.params.max_tokens ?? DEFAULT_REPLY_TOKENS)
+      const { model, options, endpoint, context, budget } = await requestOptions(c)
       if (c.mode === 'agent') {
         await runMode({
           conversation: c,
           history,
           variant,
-          endpoint: ep,
-          context: ctx,
+          endpoint,
+          context,
           budget,
+          compactAt: compactAt(options.contextTokens, budget),
           signal: controller.signal,
-          persist: () => saveMessage(c, message),
+          persist: (m = message) => saveMessage(c, m),
         })
         return
       }
@@ -439,12 +449,12 @@ export const useChats = defineStore('chats', () => {
       for (let round = 0; round <= toolRounds; round++) {
         const offered = round < toolRounds
         const body = {
-          model: c.model,
-          messages: buildMessages(ctx, history, variant, budget),
+          model,
+          messages: buildMessages(context, history, variant, budget),
           ...options.params,
         }
         const ask = (tools?: ToolDef[]) =>
-          streamChat(ep, { ...body, ...(tools && { tools }) }, controller.signal, (e) => {
+          streamChat(endpoint, { ...body, ...(tools && { tools }) }, controller.signal, (e) => {
             if (e.type === 'content') variant.content += e.text
             else variant.reasoning = (variant.reasoning ?? '') + e.text
           })
@@ -479,6 +489,28 @@ export const useChats = defineStore('chats', () => {
       c.updatedAt = Date.now()
       await saveMessage(c, message)
       if (persisted.has(c.id)) await saveConversation(c)
+    }
+  }
+
+  /** Summarizes an agent chat, so the model's next reply starts from the summary. */
+  async function compact(c: Conversation) {
+    if (isRunning(c.id)) throw new Error('This chat is still replying')
+    const controller = markRaw(new AbortController())
+    running.value[c.id] = controller
+    compacting.value.add(c.id)
+    try {
+      const { endpoint, context, budget } = await requestOptions(c)
+      const history = await loadMessages(c.id)
+      const persist = async (m?: Message) => {
+        if (m) await saveMessage(c, m)
+      }
+      const { signal } = controller
+      await compactHistory({ conversation: c, history, endpoint, context, budget, signal, persist })
+    } catch (e) {
+      if (!controller.signal.aborted) throw e
+    } finally {
+      compacting.value.delete(c.id)
+      delete running.value[c.id]
     }
   }
 
@@ -627,6 +659,7 @@ export const useChats = defineStore('chats', () => {
     byId,
     isRunning,
     busy,
+    compacting,
     lastResult,
     load,
     loadMessages,
@@ -641,6 +674,7 @@ export const useChats = defineStore('chats', () => {
     send,
     regenerate,
     continueReply,
+    compact,
     swipe,
     edit,
     removeMessage,

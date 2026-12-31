@@ -64,15 +64,17 @@ export interface RunInput {
   endpoint: Endpoint
   context: PromptContext
   budget: number
+  /** Tokens in the context from which it is summarized. */
+  compactAt: number
   signal: AbortSignal
-  persist: () => Promise<void>
+  /** Saves `message`, or the one that holds this run. */
+  persist: (message?: Message) => Promise<void>
 }
 
 const HARD_STEP_LIMIT = 200
 const MAX_RESULT_CHARS = 30_000
 const REPEAT_LIMIT = 3
 const MAX_MENTIONS = 20
-const COMPACT_AT = 0.8
 const MIN_TURNS_TO_COMPACT = 2
 const MAX_TRANSCRIPT_RESULT = 2_000
 const SUMMARY_REQUEST =
@@ -94,6 +96,43 @@ function transcript(messages: ApiMessage[]): string {
       return [`[${m.role}]`, text, ...calls].filter(Boolean).join('\n')
     })
     .join('\n\n')
+}
+
+async function summarize(
+  { conversation, endpoint, signal }: Pick<RunInput, 'conversation' | 'endpoint' | 'signal'>,
+  messages: ApiMessage[],
+): Promise<string> {
+  const content = `${transcript(messages)}\n\n${SUMMARY_REQUEST}`
+  const body = { model: conversation.model ?? '', messages: [{ role: 'user' as const, content }] }
+  const summary = (await completeChat(endpoint, body, signal)).trim()
+  if (!summary) throw new Error('Empty summary')
+  return summary
+}
+
+const lastTurn = (run: AgentRun) => Math.max(-1, ...run.items.map((i) => i.turn))
+const latestRun = (history: Message[]) =>
+  history.findLastIndex((m) => activeVariant(m).run?.items.length)
+
+/** Replaces the chat up to its last run with a summary in the model's context. */
+export async function compactHistory(
+  input: Pick<
+    RunInput,
+    'conversation' | 'history' | 'endpoint' | 'context' | 'budget' | 'signal' | 'persist'
+  >,
+): Promise<void> {
+  const { history, context, budget } = input
+  const end = latestRun(history)
+  const message = history[end]
+  const run = message && activeVariant(message).run
+  if (!run || (run.summary && (run.summaryTurn ?? -1) >= lastTurn(run))) {
+    throw new Error('Nothing to compact')
+  }
+  const build = () =>
+    fitToolResults(buildMessages(context, history.slice(0, end + 1), undefined, budget), budget)
+  run.summary = await summarize(input, build())
+  run.summaryTurn = lastTurn(run)
+  run.context = estimateTokens(build())
+  await input.persist(message)
 }
 
 const errorResult = (message: string) => JSON.stringify({ error: message })
@@ -199,9 +238,9 @@ export async function runMode(input: RunInput): Promise<void> {
   const rules = await plugins.loadRules(c)
   const reads = new Map<string, number>()
   const recent: string[] = []
-  let turn = Math.max(-1, ...run.items.map((i) => i.turn))
+  let turn = lastTurn(run)
   let steps = 0
-  let lastPrompt = 0
+  let lastPrompt = run.context ?? 0
   let canCompact = true
   if (root) await takeCheckpoints(c, workspace, run)
   const skills = root
@@ -249,14 +288,14 @@ export async function runMode(input: RunInput): Promise<void> {
         },
       }))
     const context = { ...input.context, preamble: request.system }
-    const build = () =>
-      fitToolResults(buildMessages(context, input.history, variant, input.budget), input.budget)
-    let messages = build()
-    const size = Math.max(lastPrompt, estimateTokens(messages))
+    const build = (budget: number) =>
+      fitToolResults(buildMessages(context, input.history, variant, budget), budget)
+    let messages = build(input.budget)
+    const size = Math.max(lastPrompt, estimateTokens(build(Infinity)))
     const due = turn - (run.summaryTurn ?? -1) >= MIN_TURNS_TO_COMPACT
-    if (canCompact && due && size > input.budget * COMPACT_AT) {
+    if (canCompact && due && size >= input.compactAt) {
       await compact(messages)
-      messages = build()
+      messages = build(input.budget)
     }
     const t = ++turn
     const result = await streamChat(
@@ -290,16 +329,7 @@ export async function runMode(input: RunInput): Promise<void> {
 
   async function compact(messages: ApiMessage[]) {
     try {
-      const summary = await completeChat(
-        input.endpoint,
-        {
-          model: c.model ?? '',
-          messages: [{ role: 'user', content: `${transcript(messages)}\n\n${SUMMARY_REQUEST}` }],
-        },
-        signal,
-      )
-      if (!summary.trim()) throw new Error('Empty summary')
-      run.summary = summary.trim()
+      run.summary = await summarize(input, messages)
       run.summaryTurn = turn
       lastPrompt = 0
       await input.persist()
@@ -308,6 +338,19 @@ export async function runMode(input: RunInput): Promise<void> {
       // Pruning still keeps the request within budget; don't retry on every turn.
       canCompact = false
       console.warn('Could not summarize the run', e)
+    }
+  }
+
+  /** Runs before the first turn, so a chat that is already full does not start by losing messages. */
+  async function compactEarlier() {
+    const message = input.history[latestRun(input.history)]
+    const used = message && activeVariant(message).run?.context
+    if (run.summary || !used || used < input.compactAt) return
+    try {
+      await compactHistory(input)
+    } catch (e) {
+      if (signal.aborted) throw e
+      console.warn('Could not summarize the chat', e)
     }
   }
 
@@ -470,6 +513,7 @@ export async function runMode(input: RunInput): Promise<void> {
   }
 
   try {
+    await compactEarlier()
     await loadReferences()
     await mode.spec.run(rt)
     if (run.status === 'running') run.status = 'done'

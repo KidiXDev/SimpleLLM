@@ -38,6 +38,7 @@ import { useChats } from '@/stores/chats'
 import { usePlugins } from '@/stores/plugins'
 
 import ApprovalCard from './ApprovalCard.vue'
+import ContextMark from './ContextMark.vue'
 import Elapsed from './Elapsed.vue'
 import LineCounts from './LineCounts.vue'
 import { fileDiff, hasActivity, parseArgs, toolInfo } from './toolInfo'
@@ -79,6 +80,12 @@ const segments = computed(() => {
   }
   return out
 })
+
+const compacting = computed(() => props.last && chats.compacting.has(props.conversation.id))
+/** The summary covers the whole run, so its mark goes below the answer. */
+const compacted = computed(
+  () => !!props.run.summary && !segments.value.some((s) => s.kind === 'summary'),
+)
 
 const lastItem = computed(() => props.run.items.at(-1))
 const failed = (item: ToolItem) => item.status === 'error' || item.status === 'denied'
@@ -181,14 +188,7 @@ async function approvePlan(permission: Permission) {
       </Trace>
       <CollapsibleContent class="flex flex-col gap-3 border-l pl-4">
         <template v-for="segment in activity" :key="'id' in segment ? segment.id : segment.item.id">
-          <p
-            v-if="segment.kind === 'summary'"
-            class="flex items-center gap-3 text-xs text-muted-foreground"
-          >
-            <span class="h-px flex-1 bg-border" />Context summarized<span
-              class="h-px flex-1 bg-border"
-            />
-          </p>
+          <ContextMark v-if="segment.kind === 'summary'">Context summarized</ContextMark>
           <Markdown
             v-else-if="segment.kind === 'text'"
             :value="segment.item.text"
@@ -341,6 +341,11 @@ async function approvePlan(permission: Permission) {
         </li>
       </ul>
     </div>
+
+    <ContextMark v-if="compacting">
+      <span class="shimmer">Summarizing context</span>
+    </ContextMark>
+    <ContextMark v-else-if="compacted">Context summarized</ContextMark>
 
     <AlertDialog v-model:open="revertOpen">
       <AlertDialogContent>

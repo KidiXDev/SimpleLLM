@@ -6,7 +6,7 @@ import { computed } from 'vue'
 import TokenUsage from '@/components/chat/TokenUsage.vue'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { reportError } from '@/lib/notify'
-import { buildMessages, estimateTokens } from '@/lib/prompt'
+import { buildMessages, contextWindow, estimateTokens } from '@/lib/prompt'
 import { activeVariant, type Conversation, type Message, type Usage } from '@/lib/types'
 import { addUsage } from '@/lib/usage'
 import {
@@ -83,7 +83,8 @@ const compact = new Intl.NumberFormat(undefined, {
 })
 const context = computed(() => {
   const { mode } = props.conversation
-  const { contextTokens: limit, systemPrompt } = settings.chatOptions(props.conversation)
+  const { contextTokens, systemPrompt } = settings.chatOptions(props.conversation)
+  const limit = contextWindow(contextTokens)
   const used =
     runs.value.findLast((r) => r.context !== undefined)?.context ??
     estimateTokens(buildMessages({ conversation: { mode, systemPrompt } }, props.messages))
