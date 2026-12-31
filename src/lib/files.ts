@@ -4,17 +4,21 @@ import { writeFile, writeTextFile } from '@tauri-apps/plugin-fs'
 export async function saveFile(
   defaultPath: string,
   contents: string | Uint8Array,
-  extension: string,
+  extension?: string,
 ): Promise<boolean> {
   const path = await save({
     defaultPath,
-    filters: [{ name: extension.toUpperCase(), extensions: [extension] }],
+    ...(extension && {
+      filters: [{ name: extension.toUpperCase(), extensions: [extension] }],
+    }),
   })
   if (!path) return false
   if (typeof contents === 'string') await writeTextFile(path, contents)
   else await writeFile(path, contents)
   return true
 }
+
+export const hasFiles = (event: DragEvent) => !!event.dataTransfer?.types.includes('Files')
 
 export const pickFolder = () => open({ directory: true })
 
@@ -79,6 +83,8 @@ export async function readTextFile(file: Blob & { name: string }): Promise<strin
 
 export const safeFileName = (name: string) =>
   name.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'untitled'
+
+export const fileExtension = (name: string) => /\.([^.]+)$/.exec(name)?.[1]
 
 export const readAsDataUrl = (file: Blob) =>
   new Promise<string>((resolve, reject) => {

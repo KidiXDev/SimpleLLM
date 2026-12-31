@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useEventListener } from '@vueuse/core'
 import { onMounted, ref, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 
@@ -8,6 +9,7 @@ import TitleBar from '@/components/TitleBar.vue'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { hasFiles } from '@/lib/files'
 import { openExternal } from '@/lib/links'
 import { reportError } from '@/lib/notify'
 import { checkForUpdate } from '@/lib/updater'
@@ -50,6 +52,11 @@ function interceptLinks(event: MouseEvent) {
   event.preventDefault()
   openExternal(href)
 }
+
+// The webview would otherwise open a dropped file in place of the app.
+useEventListener(document, ['dragover', 'drop'], (event: DragEvent) => {
+  if (hasFiles(event)) event.preventDefault()
+})
 
 const modals = useTemplateRef('modals')
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ArrowUpIcon, GlobeIcon, PaperclipIcon, SquareIcon } from '@lucide/vue'
-import { useResizeObserver, watchDebounced } from '@vueuse/core'
+import { useEventListener, useResizeObserver, watchDebounced } from '@vueuse/core'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 
 import {
@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/input-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { usePet } from '@/composables/usePet'
-import { pickFiles, readAsDataUrl, readTextFile, TEXT_FILE_ACCEPT } from '@/lib/files'
+import { hasFiles, pickFiles, readAsDataUrl, readTextFile, TEXT_FILE_ACCEPT } from '@/lib/files'
 import { reportError } from '@/lib/notify'
 import type { Attachment } from '@/lib/types'
 import { mention, openMention, splitReferences } from '@/plugins/host/references'
@@ -87,6 +87,18 @@ function onPaste(event: ClipboardEvent) {
   event.preventDefault()
   void addFiles(files)
 }
+
+const dropping = ref(false)
+useEventListener(document, 'dragover', (event) => {
+  dropping.value = hasFiles(event)
+})
+useEventListener(document, 'dragleave', (event) => {
+  if (!event.relatedTarget) dropping.value = false
+})
+useEventListener(document, 'drop', (event) => {
+  dropping.value = false
+  void addFiles([...(event.dataTransfer?.files ?? [])])
+})
 
 function search<T extends { name: string }>(entries: readonly T[], query: string): T[] {
   const q = query.toLowerCase()
@@ -283,7 +295,10 @@ function onKeydown(event: KeyboardEvent) {
 <template>
   <InputGroup
     class="relative rounded-2xl border-primary/40 bg-card shadow-(--lift) has-disabled:bg-card has-disabled:opacity-100 dark:bg-card dark:has-disabled:bg-card"
-    :class="props.private && 'border-dashed border-foreground/35'"
+    :class="[
+      props.private && 'border-dashed border-foreground/35',
+      dropping && 'border-primary ring-3 ring-primary/40',
+    ]"
   >
     <div
       v-if="matches.length"
