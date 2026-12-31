@@ -12,6 +12,10 @@ The Agent works on tasks in a folder. It can read, search and edit files, run co
 
 Type `@` to mention a file and `/` to use a skill. `/init` writes an `AGENTS.md` file that describes your project for the Agent, and `/commit` commits your changes.
 
+## Follow the work
+
+The Agent splits each task into steps and checks them off as it goes. The list stays above the message box. Click it to open or close it.
+
 ## Permissions
 
 Choose how much the Agent may do on its own:
@@ -33,6 +37,8 @@ The status panel shows the changed files. Open the diff to see each change, and 
 Checkpoints need [Git](https://git-scm.com/) to be installed. They are kept apart from your project's own repository.
 
 ## Long tasks
+
+The Agent works until the task is done or you stop it. If it keeps repeating the same steps, it stops and asks you, even in **Auto**.
 
 When a chat gets long, the Agent summarizes it and carries on. Use `/compact` to do it right away, or change **Auto compact** in the chat's settings.
 

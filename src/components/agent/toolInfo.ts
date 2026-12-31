@@ -49,7 +49,7 @@ const TOOLS: Record<string, { icon: Component; title: (a: Record<string, unknown
   read_skill: { icon: BookOpenIcon, title: (a) => `Skill ${text(a['name'])}` },
   web_search: { icon: GlobeIcon, title: (a) => `Search web “${text(a['query'], '')}”` },
   web_fetch: { icon: LinkIcon, title: (a) => `Fetch ${text(a['url'], '')}` },
-  update_todos: { icon: ListTodoIcon, title: () => 'Update todos' },
+  update_todos: { icon: ListTodoIcon, title: () => 'Update tasks' },
   submit_plan: { icon: ClipboardListIcon, title: () => 'Submit plan' },
 }
 

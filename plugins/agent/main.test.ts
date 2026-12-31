@@ -136,6 +136,26 @@ describe('agent plugin', () => {
     expect(system).not.toContain('Release it')
   })
 
+  it('reminds the model while the task list is missing or out of date', async () => {
+    const { run, requests } = scriptedRun([
+      ['read_file'],
+      ['update_todos', 'read_file'],
+      ...Array.from({ length: 4 }, () => ['edit_file']),
+      ['update_todos'],
+    ])
+    await (await agentMode()).run(run)
+    expect(requests.map((r) => r.system.includes('# Reminder'))).toEqual([
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+    ])
+  })
+
   it('offers submit_plan only in plan mode', async () => {
     const { run, requests } = scriptedRun([])
     await (await agentMode()).run(run)

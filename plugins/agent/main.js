@@ -23,6 +23,7 @@
 const SUBMIT_PLAN = 'submit_plan'
 const UPDATE_TODOS = 'update_todos'
 
+const STALE_TASK_TURNS = 4
 const MAX_INSTRUCTION_CHARS = 20_000
 const MAX_TREE_ENTRIES = 80
 const MAX_SKILL_DESCRIPTION = 400
@@ -54,8 +55,18 @@ const GUIDELINES = `# How to work
 - Commands must not need input. Never run long-lived servers or watchers; they are stopped when the command ends.
 - Never commit, push, or change git history unless the user asks. Never undo changes you did not make.
 - Never read or print secrets such as .env files unless the task needs it.
-- For tasks with three or more steps, keep a todo list with ${UPDATE_TODOS} and update it as you go.
-- When done, reply with a short summary: what changed (with file paths), how you verified it, and anything left to do.`
+- When done, reply with a short summary: what changed (with file paths), how you verified it, and anything left to do.
+
+# Task list
+The user follows your progress on a task list that is always on screen. Keep it with ${UPDATE_TODOS}.
+- Create it in your first turn of every request that needs tools, together with your first calls. Only skip it when you can answer without any tool.
+- Write two to eight short steps, each one an outcome the user understands, such as "Fix the date parser". Include checking the result.
+- Update it the moment a step is done or the plan changes: mark that step done and the next one active, together with the calls that start it. Never mark a step done before it is.
+- A new request gets a new list. When you implement an approved plan, use its steps.
+- Before your final reply, update it so that it shows what is really done. Leave steps you did not finish as pending and say why.`
+
+const TASK_LIST_REMINDER = `# Reminder
+The task list is missing or out of date. Call ${UPDATE_TODOS} in this turn, together with your other calls.`
 
 /** @param {Folder} folder */
 const git = (folder) => `Git repository: ${folder.git ? 'yes' : 'no'}`
@@ -96,8 +107,9 @@ function skillSection(skills) {
 /**
  * @param {Environment} env
  * @param {Permission} permission
+ * @param {boolean} remind
  */
-function systemPrompt(env, permission) {
+function systemPrompt(env, permission, remind) {
   const { os, shell } = platform()
   const tree =
     env.tree.slice(0, MAX_TREE_ENTRIES).join('\n') +
@@ -115,6 +127,7 @@ function systemPrompt(env, permission) {
         instructions &&
         `# Project instructions (${instructions.file})\n${instructions.text.slice(0, MAX_INSTRUCTION_CHARS)}`,
     ),
+    remind && TASK_LIST_REMINDER,
   ]
     .filter(Boolean)
     .join('\n\n')
@@ -180,12 +193,13 @@ function batches(calls, readOnly) {
 async function runAgent(run, settings) {
   const env = await environment(run, settings)
   let retriedLength = false
+  let staleTurns = STALE_TASK_TURNS - 1
   for (;;) {
     const [permission, available] = await Promise.all([run.permission(), run.tools.list()])
     const tools = available.filter((t) => t.name !== SUBMIT_PLAN || permission === 'plan')
     const readOnly = new Set(tools.filter((t) => t.effect === 'read').map((t) => t.name))
     const turn = await run.model.turn({
-      system: systemPrompt(env, permission),
+      system: systemPrompt(env, permission, staleTurns >= STALE_TASK_TURNS),
       tools: tools.map((t) => t.name),
     })
     if (!turn.toolCalls.length) {
@@ -196,6 +210,7 @@ async function runAgent(run, settings) {
       return run.finish('done')
     }
     retriedLength = false
+    staleTurns = turn.toolCalls.some((call) => call.name === UPDATE_TODOS) ? 0 : staleTurns + 1
     for (const batch of batches(turn.toolCalls, (name) => readOnly.has(name))) {
       const outcomes = await Promise.all(batch.map((call) => run.tools.call(call)))
       const plan = batch.findIndex((call) => call.name === SUBMIT_PLAN)
@@ -215,7 +230,8 @@ const plugin = {
     })
     context.tools.register({
       name: UPDATE_TODOS,
-      description: 'Replace the todo list shown to the user. Keep exactly one item active.',
+      description:
+        'Replace the task list shown to the user. Always send every task. Keep exactly one active until all are done.',
       effect: 'none',
       parameters: {
         type: 'object',
@@ -236,7 +252,7 @@ const plugin = {
       },
       async run(args, tool) {
         await tool.todos(/** @type {import('../sdk').Todo[]} */ (args['todos']))
-        return 'Todo list updated'
+        return 'Task list updated'
       },
     })
     context.tools.register({
