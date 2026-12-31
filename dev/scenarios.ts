@@ -84,6 +84,15 @@ const PARAGRAPHS = Array.from(
     `Part ${i + 1} goes on for a few lines, so that the page has to scroll while the words arrive. It says little, but it says it at length, and it wraps at every width the window can have.`,
 ).join('\n\n')
 
+const LONG_LINES = [
+  "import { get } from './http'",
+  '',
+  `const cities = [${CITIES.map(({ city }) => `'${city}'`).join(', ')}]`,
+  `const token = '${'a1b2c3d4'.repeat(40)}'`,
+  '',
+  'export const load = () => get(token, cities)',
+].join('\n')
+
 /** The name of a scenario is also the name of the model that plays it. */
 export const scenarios: Record<string, Scenario> = {
   chat: {
@@ -121,6 +130,19 @@ export const scenarios: Record<string, Scenario> = {
     about: 'The provider answers with an error',
     prompt: 'Hello',
     turns: [{ error: 'The model is overloaded' }],
+  },
+  files: {
+    about: 'A Markdown file and a script with very long lines',
+    prompt: 'Write the notes and the script',
+    turns: [
+      {
+        calls: [
+          ['create_file', { name: 'notes.md', content: `${MARKDOWN}\n\n${PARAGRAPHS}` }],
+          ['create_file', { name: 'script.ts', content: LONG_LINES }],
+        ],
+      },
+      { text: 'Both files are ready.' },
+    ],
   },
   agent: {
     about: 'A full task: reads, edits, runs a command, keeps the task list',
