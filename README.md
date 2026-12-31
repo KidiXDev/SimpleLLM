@@ -64,6 +64,12 @@ SimpleLLM tells you when a new version is out and installs it with one click. Th
 
 Chats and settings stay on your computer. API keys are kept in your system's password store. Your messages go only to the provider you choose, and to a search service when web search is used. Read more in [privacy and data](docs/privacy-and-data.md).
 
+## Make it your own
+
+Does something not fit your workflow or taste? Fork SimpleLLM and change it however you like. It is open source under the [MIT License](LICENSE), so you can modify it and share your version, as long as you keep the license notice.
+
+If you share your version, please give it its own identity. Do not use the SimpleLLM name, logo, app icon or mascots, so people can tell the two apps apart. The [development guide](docs/development.md#publish-a-fork) lists what to change.
+
 ## Help and contributing
 
 Found a bug or have an idea? [Open an issue](https://github.com/KidiXDev/SimpleLLM/issues). To build the app yourself or change it, see the [development guide](docs/development.md).

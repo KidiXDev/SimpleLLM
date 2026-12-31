@@ -59,4 +59,14 @@ The [release workflow](../.github/workflows/release.yml) builds the packages for
 
 Apps only install updates signed with the project's private key. Its public half is `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`. The workflow reads the content of the private key file from the repository secret `TAURI_SIGNING_PRIVATE_KEY`, and its password from `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if it has one.
 
-Keep a backup of the key. Without it, installed apps can never be updated again. A fork needs its own key, made with `vp exec tauri signer generate`, and its own address in `plugins.updater.endpoints`.
+Keep a backup of the key. Without it, installed apps can never be updated again.
+
+## Publish a fork
+
+Change these before you share your own version:
+
+- **Name:** `productName`, `identifier`, `publisher` and the window title in `src-tauri/tauri.conf.json`, and the name shown in the app. The identifier also keeps your app's data apart from SimpleLLM's.
+- **Logo and mascots:** `src-tauri/icons/`, `src/assets/logo.svg` and `src/components/pet/`.
+- **Updates:** your own key, made with `vp exec tauri signer generate`, in `plugins.updater.pubkey`, and your own address in `plugins.updater.endpoints`. With the original values, your app would offer SimpleLLM's updates.
+
+Keep the `LICENSE` file with its copyright line. You can add your own below it.
