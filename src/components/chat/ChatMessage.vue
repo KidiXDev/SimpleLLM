@@ -78,7 +78,6 @@ const waiting = computed(
     !variant.value.run?.items.length,
 )
 
-/** An agent run with a header shows its usage there. */
 const usage = computed(() => {
   const { run: agentRun, usage: total } = variant.value
   return agentRun && hasActivity(agentRun) ? undefined : total
@@ -171,7 +170,12 @@ async function regenerateAfter(revert: boolean) {
 </script>
 
 <template>
-  <ContextActions :actions="actions" :disabled="editing" @open="captureSelection">
+  <ContextActions
+    :actions="actions"
+    :disabled="editing"
+    class="select-text"
+    @open="captureSelection"
+  >
     <Message :align="isUser ? 'end' : 'start'">
       <MessageAvatar v-if="!isUser && avatar !== undefined" class="size-8">
         <Avatar class="size-8">

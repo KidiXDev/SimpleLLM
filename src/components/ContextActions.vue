@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { HTMLAttributes } from 'vue'
+
 import {
   ContextMenu,
   ContextMenuContent,
@@ -8,13 +10,13 @@ import {
 } from '@/components/ui/context-menu'
 import { runAction, type Action } from '@/lib/actions'
 
-defineProps<{ actions: Action[]; disabled?: boolean }>()
+defineProps<{ actions: Action[]; disabled?: boolean; class?: HTMLAttributes['class'] }>()
 const emit = defineEmits<{ open: [] }>()
 </script>
 
 <template>
   <ContextMenu @update:open="(open) => open && emit('open')">
-    <ContextMenuTrigger as-child :disabled>
+    <ContextMenuTrigger as-child :disabled :class="$props.class">
       <slot />
     </ContextMenuTrigger>
     <ContextMenuContent class="min-w-44 rounded-xl p-1 shadow-(--lift)">
