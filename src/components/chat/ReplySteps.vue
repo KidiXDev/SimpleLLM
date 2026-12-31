@@ -6,6 +6,7 @@ import { formatDuration } from '@/lib/duration'
 import { replySteps, usedTools, type WorkStep } from '@/lib/steps'
 import { CREATE_FILE, parseCreatedFile, type CreatedFile } from '@/lib/tools'
 import type { ToolStep, Variant } from '@/lib/types'
+import { useSettings } from '@/stores/settings'
 
 import FileCard from './FileCard.vue'
 import Markdown from './Markdown.vue'
@@ -45,8 +46,11 @@ const grouped = computed(() => usedTools(props.variant))
 const headerId = computed(() =>
   grouped.value ? blocks.value.find((b) => b.kind === 'work')?.id : undefined,
 )
+const settings = useSettings()
 const toggled = ref<boolean>()
-const open = computed(() => toggled.value ?? props.streaming)
+const open = computed(
+  () => toggled.value ?? (props.streaming || settings.prefs.reasoningView !== 'normal'),
+)
 
 const title = computed(() => {
   const { elapsed } = props.variant

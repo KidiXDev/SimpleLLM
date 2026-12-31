@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { FileIcon, Undo2Icon } from '@lucide/vue'
-import { refDebounced } from '@vueuse/core'
 import { computed, ref } from 'vue'
 
 import ChainOfThought from '@/components/chat/ChainOfThought.vue'
@@ -36,6 +35,7 @@ import type { AgentRun, Conversation, Permission, RunItem, ToolItem, Usage } fro
 import { runSources, sumCounts } from '@/plugins/host/changes'
 import { useChats } from '@/stores/chats'
 import { usePlugins } from '@/stores/plugins'
+import { useSettings } from '@/stores/settings'
 
 import ApprovalCard from './ApprovalCard.vue'
 import ContextMark from './ContextMark.vue'
@@ -55,6 +55,7 @@ const emit = defineEmits<{ diff: [file?: string] }>()
 
 const chats = useChats()
 const plugins = usePlugins()
+const settings = useSettings()
 const modeIcon = useModeIcon()
 
 type Segment =
@@ -98,7 +99,10 @@ const activity = computed(() => (answer.value ? segments.value.slice(0, -1) : se
 
 const awaiting = computed(() => props.run.items.some((i) => i.id in plugins.pending))
 const toggled = ref<boolean>()
-const open = computed(() => awaiting.value || (toggled.value ?? props.streaming))
+const view = computed(() => settings.prefs.reasoningView)
+const open = computed(
+  () => awaiting.value || (toggled.value ?? (props.streaming || view.value !== 'normal')),
+)
 
 const ENDED: Record<AgentRun['status'], { label: string; joiner: string }> = {
   running: { label: 'Working', joiner: 'for' },
@@ -115,17 +119,11 @@ const ended = computed(() => {
 })
 
 const LIVE_LINES = 12
-const OPEN_DELAY = 500
 const expanded = ref<Record<string, boolean>>({})
 const isLive = (item: ToolItem) =>
   item.name === 'run_command' && item.status === 'running' && !!item.result
-const liveIds = computed(() =>
-  props.run.items
-    .filter((i) => i.type === 'tool' && isLive(i))
-    .map((i) => i.id)
-    .join(' '),
-)
-const lastingIds = refDebounced(liveIds, OPEN_DELAY)
+const isOpen = (item: ToolItem) =>
+  expanded.value[item.id] ?? (view.value === 'verbose' && !!item.result)
 const liveOutput = (item: ToolItem) => item.result?.split('\n').slice(-LIVE_LINES).join('\n')
 
 function diffStats(item: ToolItem) {
@@ -192,10 +190,7 @@ async function approvePlan(permission: Permission) {
         />
         <Trace v-else-if="segment.kind === 'tools'">
           <template v-for="item in segment.items" :key="item.id">
-            <TraceCollapsible
-              :open="expanded[item.id] ?? (isLive(item) && lastingIds.includes(item.id))"
-              @update:open="expanded[item.id] = $event"
-            >
+            <TraceCollapsible :open="isOpen(item)" @update:open="expanded[item.id] = $event">
               <TraceCollapsibleTrigger>
                 <TraceLine :status="lineStatus(item)">
                   <TraceIcon><component :is="toolInfo(item).icon" /></TraceIcon>

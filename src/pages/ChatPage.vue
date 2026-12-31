@@ -71,7 +71,7 @@ import { useCharacters } from '@/stores/characters'
 import { useChats } from '@/stores/chats'
 import { usePlugins } from '@/stores/plugins'
 import { useProjects } from '@/stores/projects'
-import { CHAT_WIDTHS, useSettings } from '@/stores/settings'
+import { CHAT_WIDTHS, REASONING_VIEWS, useSettings } from '@/stores/settings'
 
 const props = defineProps<{ id?: string }>()
 
@@ -242,6 +242,14 @@ const commands = computed<SlashCommand[]>(() => {
       name: 'effort',
       detail: 'Change the reasoning effort',
       options: EFFORT_OPTIONS.map(({ value }) => ({ name: value, run: () => setEffort(value) })),
+    },
+    {
+      name: 'view',
+      detail: 'Change the reasoning display',
+      options: REASONING_VIEWS.map(({ value }) => ({
+        name: value,
+        run: () => settings.savePrefs({ reasoningView: value }),
+      })),
     },
     ...(isAgent.value
       ? PERMISSIONS.map(({ value, label }) => ({

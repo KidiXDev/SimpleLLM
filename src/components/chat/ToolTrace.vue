@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { GlobeIcon, WrenchIcon } from '@lucide/vue'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 
 import { CodeBlock, CodeBlockContent } from '@/components/ui/code-block'
 import {
@@ -15,8 +15,12 @@ import {
 import { hostname as host, openExternal } from '@/lib/links'
 import { parseSources, WEB_SEARCH } from '@/lib/tools'
 import type { ToolStep } from '@/lib/types'
+import { useSettings } from '@/stores/settings'
 
 const props = defineProps<{ step: ToolStep; running: boolean }>()
+
+const settings = useSettings()
+const open = ref<boolean>()
 
 const failed = computed(() => props.step.result?.startsWith('{"error"') ?? false)
 
@@ -33,7 +37,10 @@ const searchTitle = computed(() => {
 
 <template>
   <Trace>
-    <TraceCollapsible>
+    <TraceCollapsible
+      :open="open ?? (settings.prefs.reasoningView === 'verbose' && !!step.result)"
+      @update:open="open = $event"
+    >
       <TraceCollapsibleTrigger>
         <TraceLine :status="running ? 'running' : failed ? 'error' : undefined">
           <TraceIcon>

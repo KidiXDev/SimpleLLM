@@ -70,6 +70,7 @@ import { reportError } from '@/lib/notify'
 import { newId, providerModelIds, type Persona, type Provider } from '@/lib/types'
 import {
   CHAT_WIDTHS,
+  REASONING_VIEWS,
   MIN_CONTEXT_TOKENS,
   useSettings,
   type Mascot,
@@ -553,6 +554,19 @@ const restore = () => runRestore().catch(reportError)
                   :options="CHAT_WIDTHS"
                   label="Chat width"
                   @update:model-value="settings.savePrefs({ chatWidth: $event }).catch(reportError)"
+                />
+              </div>
+              <div
+                class="flex items-center justify-between gap-4 rounded-2xl border bg-card px-4 py-3.5"
+              >
+                <span class="text-sm font-medium">Reasoning display</span>
+                <Segmented
+                  :model-value="settings.prefs.reasoningView"
+                  :options="REASONING_VIEWS"
+                  label="Reasoning display"
+                  @update:model-value="
+                    settings.savePrefs({ reasoningView: $event }).catch(reportError)
+                  "
                 />
               </div>
             </template>

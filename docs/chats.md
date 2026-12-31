@@ -23,17 +23,30 @@ Ask for a file, such as "give me this as JSON", and the model attaches it to the
 
 Type `/` in the message box to see what is available:
 
-| Command   | What it does                |
-| --------- | --------------------------- |
-| `/model`  | Change the model            |
-| `/effort` | Change the reasoning effort |
-| `/search` | Turn web search on or off   |
-| `/new`    | Start a new chat            |
-| `/copy`   | Copy the last reply         |
-| `/rename` | Rename the chat             |
-| `/export` | Save the chat to a file     |
+| Command   | What it does                 |
+| --------- | ---------------------------- |
+| `/model`  | Change the model             |
+| `/effort` | Change the reasoning effort  |
+| `/view`   | Change the reasoning display |
+| `/search` | Turn web search on or off    |
+| `/new`    | Start a new chat             |
+| `/copy`   | Copy the last reply          |
+| `/rename` | Rename the chat              |
+| `/export` | Save the chat to a file      |
 
 Your saved prompts are in the same list. Add them in **Settings → Prompts**.
+
+## Reasoning display
+
+Choose how much of the model's work you see, in chats and with the Agent. Change it in **Settings → Appearance** or with `/view`:
+
+| Mode         | What stays open                                             |
+| ------------ | ----------------------------------------------------------- |
+| **Normal**   | Nothing                                                     |
+| **Thinking** | Thoughts                                                    |
+| **Verbose**  | Thoughts, and the details of every search, file and command |
+
+You can still open or fold a single step by clicking it.
 
 ## Private chats
 

@@ -23,6 +23,7 @@ import {
 
 export type Mascot = 'pixel' | 'mochi'
 export type ChatWidth = 'narrow' | 'medium' | 'wide'
+export type ReasoningView = 'normal' | 'thinking' | 'verbose'
 export type SearchProvider = WebSearchConfig['provider']
 
 export const MIN_CONTEXT_TOKENS = 1024
@@ -33,6 +34,12 @@ export const CHAT_WIDTHS = [
   { value: 'wide', label: 'Wide', className: 'max-w-5xl' },
 ] as const satisfies readonly { value: ChatWidth; label: string; className: string }[]
 
+export const REASONING_VIEWS = [
+  { value: 'normal', label: 'Normal' },
+  { value: 'thinking', label: 'Thinking' },
+  { value: 'verbose', label: 'Verbose' },
+] as const satisfies readonly { value: ReasoningView; label: string }[]
+
 export interface Prefs {
   defaultProviderId: string | null
   defaultModel: string | null
@@ -41,6 +48,7 @@ export interface Prefs {
   firecrawlUrl: string
   mascot: Mascot
   chatWidth: ChatWidth
+  reasoningView: ReasoningView
   contextTokens: number
   agentPanel: boolean
   sidePanelWidth: number | null
@@ -54,6 +62,7 @@ const DEFAULT_PREFS: Prefs = {
   firecrawlUrl: 'https://api.firecrawl.dev',
   mascot: 'mochi',
   chatWidth: 'medium',
+  reasoningView: 'normal',
   contextTokens: 32_768,
   agentPanel: true,
   sidePanelWidth: null,
