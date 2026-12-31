@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 
 import { execute, getSetting, select, setSetting } from '@/lib/db'
 import { listModels, type Endpoint } from '@/lib/openai'
+import { AUTO_COMPACT_TOKENS } from '@/lib/prompt'
 import { deleteSecret, getSecret, setSecret } from '@/lib/secrets'
 import type { WebSearchConfig } from '@/lib/tools'
 import {
@@ -123,6 +124,7 @@ export const useSettings = defineStore('settings', () => {
         provider?.contextTokens ??
         contextLimits?.[chat.model ?? ''] ??
         prefs.value.contextTokens,
+      compactTokens: chat.compactTokens ?? provider?.compactTokens ?? AUTO_COMPACT_TOKENS,
       webSearch: chat.webSearch ?? provider?.webSearch ?? chat.mode !== 'roleplay',
       vision: chat.vision ?? provider?.vision ?? true,
     }

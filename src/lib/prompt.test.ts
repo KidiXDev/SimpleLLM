@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import { normalizeCard } from './cards/card'
-import { buildMessages, compactAt, contextWindow, fitToolResults, greetings } from './prompt'
-import { unsetOptions, type Conversation, type Message } from './types'
+import { AUTO_COMPACT_TOKENS, buildMessages, compactAt, fitToolResults, greetings } from './prompt'
+import { unsetOptions, type Conversation, type Message, type Params } from './types'
 
 const conversation = (patch: Partial<Conversation> = {}): Conversation => ({
   id: 'c',
@@ -32,12 +32,23 @@ const msg = (role: Message['role'], content: string, extra: Partial<Message> = {
   ...extra,
 })
 
+const at = (contextTokens: number, compactTokens = AUTO_COMPACT_TOKENS, params: Params = {}) =>
+  compactAt({ contextTokens, compactTokens, params })
+
 describe('compactAt', () => {
-  it('is 400k for large models, else 90% of the limit', () => {
-    expect(compactAt(1_000_000, 990_000)).toBe(400_000)
-    expect(compactAt(200_000, 190_000)).toBe(180_000)
-    expect(compactAt(32_000, 20_000)).toBe(20_000)
-    expect([1_000_000, 200_000].map(contextWindow)).toEqual([400_000, 200_000])
+  it('is 400k by default, or 90% of a smaller limit', () => {
+    expect(at(1_000_000)).toBe(400_000)
+    expect(at(200_000)).toBe(180_000)
+  })
+
+  it('is what the user chose, up to 90% of the limit', () => {
+    expect(at(1_000_000, 600_000)).toBe(600_000)
+    expect(at(1_000_000, 100_000)).toBe(100_000)
+    expect(at(200_000, 600_000)).toBe(180_000)
+  })
+
+  it('leaves room for the reply', () => {
+    expect(at(32_000, undefined, { max_tokens: 12_000 })).toBe(20_000)
   })
 })
 

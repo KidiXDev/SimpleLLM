@@ -10,6 +10,7 @@ import {
   type Persona,
   type Project,
   type ProjectFile,
+  type ResolvedOptions,
   type Variant,
 } from './types'
 
@@ -147,15 +148,22 @@ export function estimateTokens(messages: ApiMessage[]): number {
   return tokens + Math.ceil(chars / CHARS_PER_TOKEN)
 }
 
-const AUTO_COMPACT_TOKENS = 400_000
-const AUTO_COMPACT_SHARE = 0.9
+const DEFAULT_REPLY_TOKENS = 1024
+export const AUTO_COMPACT_TOKENS = 400_000
+export const MAX_COMPACT_SHARE = 0.9
 
-/** How many tokens an agent uses of a context limit before its chat is summarized. */
-export const contextWindow = (limit: number) => Math.min(limit, AUTO_COMPACT_TOKENS)
+/** What the context limit leaves for the prompt. */
+export const promptBudget = ({
+  contextTokens,
+  params,
+}: Pick<ResolvedOptions, 'contextTokens' | 'params'>) =>
+  contextTokens - (params.max_tokens ?? DEFAULT_REPLY_TOKENS)
 
-/** `budget` is what the limit leaves for the prompt. */
-export const compactAt = (limit: number, budget: number) =>
-  Math.min(AUTO_COMPACT_TOKENS, limit * AUTO_COMPACT_SHARE, budget)
+/** The tokens from which an agent chat is summarized: as chosen, if the context limit allows it. */
+export const compactAt = (
+  options: Pick<ResolvedOptions, 'contextTokens' | 'compactTokens' | 'params'>,
+) =>
+  Math.min(options.compactTokens, options.contextTokens * MAX_COMPACT_SHARE, promptBudget(options))
 
 /** Drops what a run's summary covers, but keeps the message the run answers. */
 function sinceSummary(history: Message[], pending: Variant | undefined): Message[] {

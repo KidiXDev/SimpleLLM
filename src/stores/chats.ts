@@ -5,7 +5,7 @@ import type { ImportedChat } from '@/lib/chatImport'
 import { execute, select } from '@/lib/db'
 import { errorText } from '@/lib/notify'
 import { completeChat, streamChat, type ToolDef } from '@/lib/openai'
-import { buildMessages, compactAt, greetings, type PromptContext } from '@/lib/prompt'
+import { buildMessages, compactAt, greetings, promptBudget, type PromptContext } from '@/lib/prompt'
 import { cleanTitle, titlePrompt } from '@/lib/title'
 import { runTool, webSearchTool } from '@/lib/tools'
 import {
@@ -32,7 +32,6 @@ import { useSettings } from './settings'
 
 const MAX_TOOL_ROUNDS = 3
 const TOOLS_REFUSED = /HTTP 4\d\d: .*\btools?\b/is
-const DEFAULT_REPLY_TOKENS = 1024
 const NEW_TITLE = 'New chat'
 
 const fromFlag = (flag: number | null) => (typeof flag === 'number' ? flag === 1 : null)
@@ -48,6 +47,7 @@ interface ConversationRow {
   system_prompt: string
   params_json: string
   context_tokens: number | null
+  compact_tokens: number | null
   web_search: number | null
   vision: number | null
   character_id: string | null
@@ -74,19 +74,20 @@ async function saveConversation(c: Conversation) {
   await execute(
     `INSERT INTO conversations (id, title, mode, provider_id, model, system_prompt, params_json,
        web_search, character_id, persona_id, created_at, updated_at, pinned, archived,
-       workspace_id, project_id, context_tokens, vision)
+       workspace_id, project_id, context_tokens, vision, compact_tokens)
      VALUES ($1, $2,
        CASE WHEN $3 = 'roleplay' AND $9 IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM characters WHERE id = $9) THEN 'chat' ELSE $3 END,
        $4, $5, $6, $7, $8, (SELECT id FROM characters WHERE id = $9), $10, $11, $12, $13, $14,
-       $15, $16, $17, $18)
+       $15, $16, $17, $18, $19)
      ON CONFLICT(id) DO UPDATE SET title = excluded.title, provider_id = excluded.provider_id,
        model = excluded.model, system_prompt = excluded.system_prompt,
        params_json = excluded.params_json, web_search = excluded.web_search,
        persona_id = excluded.persona_id, updated_at = excluded.updated_at,
        pinned = excluded.pinned, archived = excluded.archived,
        workspace_id = excluded.workspace_id, project_id = excluded.project_id,
-       context_tokens = excluded.context_tokens, vision = excluded.vision`,
+       context_tokens = excluded.context_tokens, vision = excluded.vision,
+       compact_tokens = excluded.compact_tokens`,
     [
       c.id,
       c.title,
@@ -106,6 +107,7 @@ async function saveConversation(c: Conversation) {
       c.projectId,
       c.contextTokens,
       toFlag(c.vision),
+      c.compactTokens,
     ],
   )
   if (c.agent) {
@@ -192,6 +194,7 @@ export const useChats = defineStore('chats', () => {
       systemPrompt: r.system_prompt,
       params: JSON.parse(r.params_json) as Params,
       contextTokens: r.context_tokens,
+      compactTokens: r.compact_tokens,
       webSearch: fromFlag(r.web_search),
       vision: fromFlag(r.vision),
       characterId: r.character_id,
@@ -303,6 +306,7 @@ export const useChats = defineStore('chats', () => {
       systemPrompt: workspace?.systemPrompt ?? '',
       params: { ...workspace?.params },
       contextTokens: null,
+      compactTokens: null,
       webSearch: workspace?.webSearch ?? null,
       vision: workspace?.vision ?? null,
       characterId: character?.id ?? null,
@@ -413,7 +417,7 @@ export const useChats = defineStore('chats', () => {
       options,
       endpoint: await settings.endpoint(c.providerId),
       context: promptContext(c),
-      budget: options.contextTokens - (options.params.max_tokens ?? DEFAULT_REPLY_TOKENS),
+      budget: promptBudget(options),
     }
   }
 
@@ -438,7 +442,7 @@ export const useChats = defineStore('chats', () => {
           endpoint,
           context,
           budget,
-          compactAt: compactAt(options.contextTokens, budget),
+          compactAt: compactAt(options),
           signal: controller.signal,
           persist: (m = message) => saveMessage(c, m),
         })

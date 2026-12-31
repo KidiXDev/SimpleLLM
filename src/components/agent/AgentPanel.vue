@@ -6,7 +6,8 @@ import { computed } from 'vue'
 import TokenUsage from '@/components/chat/TokenUsage.vue'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { reportError } from '@/lib/notify'
-import { buildMessages, contextWindow, estimateTokens } from '@/lib/prompt'
+import { formatTokens } from '@/lib/numbers'
+import { buildMessages, compactAt, estimateTokens } from '@/lib/prompt'
 import { activeVariant, type Conversation, type Message, type Usage } from '@/lib/types'
 import { addUsage } from '@/lib/usage'
 import {
@@ -77,18 +78,22 @@ const turnFiles = computedAsync<ChangedFile[] | undefined>(
 )
 
 const percent = new Intl.NumberFormat(undefined, { style: 'percent' })
-const compact = new Intl.NumberFormat(undefined, {
-  notation: 'compact',
-  maximumFractionDigits: 1,
-})
 const context = computed(() => {
   const { mode } = props.conversation
-  const { contextTokens, systemPrompt } = settings.chatOptions(props.conversation)
-  const limit = contextWindow(contextTokens)
+  const options = settings.chatOptions(props.conversation)
+  const { contextTokens: limit, systemPrompt } = options
+  const compact = Math.max(0, compactAt(options))
   const used =
     runs.value.findLast((r) => r.context !== undefined)?.context ??
     estimateTokens(buildMessages({ conversation: { mode, systemPrompt } }, props.messages))
-  return { used, limit, free: Math.max(0, limit - used), share: Math.min(1, used / limit) }
+  return {
+    usedOfLimit: `${formatTokens(used)}/${formatTokens(limit)}`,
+    autoCompact: `Auto compact at ${formatTokens(compact)}`,
+    compactShare: compact / limit,
+    used,
+    free: Math.max(0, limit - used),
+    share: Math.min(1, used / limit),
+  }
 })
 
 const usage = computed(() =>
@@ -146,13 +151,14 @@ const usage = computed(() =>
         </div>
         <Tooltip>
           <TooltipTrigger as-child>
-            <div class="-my-1.5 py-1.5">
+            <div class="relative -my-1.5 py-1.5">
               <div
                 role="progressbar"
                 aria-label="Context used"
                 aria-valuemin="0"
                 aria-valuemax="100"
                 :aria-valuenow="Math.round(context.share * 100)"
+                :aria-valuetext="`${context.usedOfLimit}, ${context.autoCompact}`"
                 class="h-1.5 overflow-hidden rounded-full bg-muted"
               >
                 <div
@@ -160,15 +166,20 @@ const usage = computed(() =>
                   :style="{ width: `${context.share * 100}%` }"
                 />
               </div>
+              <div
+                class="absolute inset-y-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground ring-1 ring-card"
+                :style="{ left: `${context.compactShare * 100}%` }"
+              />
             </div>
           </TooltipTrigger>
-          <TooltipContent
-            >{{ compact.format(context.used) }}/{{ compact.format(context.limit) }}</TooltipContent
-          >
+          <TooltipContent class="flex-col gap-0.5 tabular-nums">
+            <span>{{ context.usedOfLimit }}</span>
+            <span>{{ context.autoCompact }}</span>
+          </TooltipContent>
         </Tooltip>
         <div class="flex justify-between text-xs text-muted-foreground tabular-nums">
-          <span>{{ compact.format(context.used) }} used</span>
-          <span>{{ compact.format(context.free) }} available</span>
+          <span>{{ formatTokens(context.used) }} used</span>
+          <span>{{ formatTokens(context.free) }} available</span>
         </div>
       </div>
 

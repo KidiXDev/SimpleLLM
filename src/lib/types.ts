@@ -37,6 +37,8 @@ export interface ChatOptions {
   systemPrompt: string
   params: Params
   contextTokens: number | null
+  /** Tokens from which an agent chat is summarized. */
+  compactTokens: number | null
   webSearch: boolean | null
   vision: boolean | null
 }
@@ -47,6 +49,7 @@ export const unsetOptions = (): ChatOptions => ({
   systemPrompt: '',
   params: {},
   contextTokens: null,
+  compactTokens: null,
   webSearch: null,
   vision: null,
 })

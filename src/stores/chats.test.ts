@@ -46,7 +46,7 @@ const message = (id: string, content: string) =>
 
 function savedOptions() {
   const call = vi.mocked(execute).mock.calls.findLast(([q]) => q.includes('INTO conversations'))
-  return [call?.[1]?.[7], call?.[1]?.[16], call?.[1]?.[17]]
+  return [7, 16, 17, 18].map((i) => call?.[1]?.[i])
 }
 
 describe('chats store', () => {
@@ -239,6 +239,7 @@ describe('chats store', () => {
       systemPrompt: '',
       params: {},
       contextTokens: 32_768,
+      compactTokens: 400_000,
       webSearch: true,
       vision: true,
     }
@@ -248,6 +249,7 @@ describe('chats store', () => {
       systemPrompt: 'Be brief',
       params: { temperature: 0.2, top_p: 0.5 },
       contextTokens: 8192,
+      compactTokens: 300_000,
       webSearch: false,
       vision: false,
     }
@@ -263,6 +265,7 @@ describe('chats store', () => {
       systemPrompt: 'Be long',
       params: { temperature: 0 },
       contextTokens: 2048,
+      compactTokens: 200_000,
       webSearch: true,
       vision: true,
     }
@@ -287,9 +290,14 @@ describe('chats store', () => {
     const chats = useChats()
     const c = chats.create()
     await chats.send(c, 'hi')
-    expect(savedOptions()).toEqual([null, null, null])
-    await chats.update(c, { webSearch: false, contextTokens: 4096, vision: true })
-    expect(savedOptions()).toEqual([0, 4096, 1])
+    expect(savedOptions()).toEqual([null, null, null, null])
+    await chats.update(c, {
+      webSearch: false,
+      contextTokens: 4096,
+      vision: true,
+      compactTokens: 200_000,
+    })
+    expect(savedOptions()).toEqual([0, 4096, 1, 200_000])
   })
 
   it('answers without search when the model cannot use tools', async () => {

@@ -104,6 +104,7 @@ async function saveWorkspace() {
         <OptionsFields
           :options="conversation"
           :inherited="inherited"
+          :auto-compact="conversation.mode === 'agent'"
           :prompt-placeholder="
             conversation.mode === 'roleplay'
               ? DEFAULT_ROLEPLAY_PROMPT

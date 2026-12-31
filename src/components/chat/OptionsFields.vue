@@ -1,10 +1,19 @@
 <script setup lang="ts">
-import { useId } from 'vue'
+import { computed, useId } from 'vue'
 
 import Segmented from '@/components/Segmented.vue'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { formatTokens } from '@/lib/numbers'
+import { AUTO_COMPACT_TOKENS, compactAt, MAX_COMPACT_SHARE } from '@/lib/prompt'
 import type { ChatOptions, ResolvedOptions } from '@/lib/types'
 import { MIN_CONTEXT_TOKENS } from '@/stores/settings'
 
@@ -15,6 +24,8 @@ const props = defineProps<{
   /** What applies to the values left unset. */
   inherited: Partial<ResolvedOptions>
   promptPlaceholder: string
+  /** Only agent chats are summarized. */
+  autoCompact: boolean
 }>()
 const emit = defineEmits<{ update: [patch: Partial<ChatOptions>] }>()
 
@@ -44,6 +55,31 @@ function choice(key: Capability) {
   const value = props.options[key]
   return value === null ? 'default' : value ? 'on' : 'off'
 }
+
+const COMPACT_STEP = 100_000
+/** For a provider, whose models each have their own limit. */
+const USUAL_LIMIT = 1_000_000
+
+const compactDefault = computed(() => {
+  const { compactTokens = AUTO_COMPACT_TOKENS, params } = props.inherited
+  const contextTokens = props.options.contextTokens ?? props.inherited.contextTokens
+  const label = compactTokens === AUTO_COMPACT_TOKENS ? 'Auto' : 'Default'
+  if (!contextTokens) return label
+  const at = compactAt({
+    contextTokens,
+    compactTokens,
+    params: { ...params, ...props.options.params },
+  })
+  return `${label} (${formatTokens(at)})`
+})
+
+const compactSteps = computed(() => {
+  const limit = props.options.contextTokens ?? props.inherited.contextTokens ?? USUAL_LIMIT
+  const count = Math.floor((limit * MAX_COMPACT_SHARE) / COMPACT_STEP)
+  const steps = Array.from({ length: count }, (_, i) => (i + 1) * COMPACT_STEP)
+  const chosen = props.options.compactTokens
+  return chosen === null || steps.includes(chosen) ? steps : [...steps, chosen]
+})
 
 function setContextTokens(raw: string) {
   const value = Math.round(Number(raw))
@@ -77,6 +113,23 @@ function setContextTokens(raw: string) {
         />
         <InputGroupAddon align="inline-end">tokens</InputGroupAddon>
       </InputGroup>
+    </div>
+    <div v-if="autoCompact" class="flex flex-col gap-2">
+      <Label :for="`${id}-compact`">Auto compact</Label>
+      <Select
+        :model-value="String(options.compactTokens ?? 'auto')"
+        @update:model-value="
+          emit('update', { compactTokens: $event === 'auto' ? null : Number($event) })
+        "
+      >
+        <SelectTrigger :id="`${id}-compact`" class="w-full"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="auto">{{ compactDefault }}</SelectItem>
+          <SelectItem v-for="step in compactSteps" :key="step" :value="String(step)">
+            {{ formatTokens(step) }}
+          </SelectItem>
+        </SelectContent>
+      </Select>
     </div>
     <ParamsFields
       :model-value="options.params"

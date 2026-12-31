@@ -150,6 +150,7 @@ async function submit() {
             <OptionsFields
               :options="defaults"
               :inherited="{}"
+              auto-compact
               prompt-placeholder="You are a helpful assistant."
               @update="Object.assign(defaults, $event)"
             />
